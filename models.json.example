@@ -1,0 +1,125 @@
+{
+  "models": [
+    {
+      "id": "kimi-kvl",
+      "name": "Kimi VL",
+      "type": "api",
+      "provider": "moonshot",
+      "api_key": "",
+      "base_url": "https://api.moonshot.cn/v1",
+      "model": "kv-m32k",
+      "enabled": true
+    },
+    {
+      "id": "claude-sonnet",
+      "name": "Claude 3.5 Sonnet",
+      "type": "api",
+      "provider": "anthropic",
+      "api_key": "",
+      "base_url": "https://hone.vvvv.ee/v1",
+      "model": "claude-3-5-sonnet-20241022",
+      "enabled": false
+    },
+    {
+      "id": "gpt-4o",
+      "name": "GPT-4o",
+      "type": "api",
+      "provider": "openai",
+      "api_key": "",
+      "base_url": "https://api.openai.com/v1",
+      "model": "gpt-4o",
+      "enabled": false
+    },
+    {
+      "id": "qwen-vl",
+      "name": "通义千问 VL",
+      "type": "api",
+      "provider": "aliyun",
+      "api_key": "",
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "model": "qwen-vl-max",
+      "enabled": false
+    },
+    {
+      "id": "ernie-vl",
+      "name": "文心一言 VL",
+      "type": "api",
+      "provider": "baidu",
+      "api_key": "",
+      "base_url": "https://qianfan.baidubce.com",
+      "model": "ernie-vl-max",
+      "enabled": false
+    },
+    {
+      "id": "glm-4v",
+      "name": "智谱 GLM-4V",
+      "type": "api",
+      "provider": "zhipu",
+      "api_key": "",
+      "base_url": "https://open.bigmodel.cn/api/paas/v4",
+      "model": "glm-4v-plus",
+      "enabled": false
+    },
+    {
+      "id": "doubao",
+      "name": "豆包 VL",
+      "type": "api",
+      "provider": "bytedance",
+      "api_key": "",
+      "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+      "model": "doubao-vl-pro-32k",
+      "enabled": false
+    }
+  ],
+  "default_model": "kimi-kvl",
+  "labels": [
+    {
+      "id": "person",
+      "name": "行人",
+      "name_en": "person",
+      "prompt": "请识别图片中的行人，并标注其位置和边界框"
+    },
+    {
+      "id": "car",
+      "name": "汽车",
+      "name_en": "car",
+      "prompt": "请识别图片中的汽车（包括轿车、SUV等），并标注其边界框"
+    },
+    {
+      "id": "truck",
+      "name": "卡车",
+      "name_en": "truck",
+      "prompt": "请识别图片中的卡车，并标注其边界框"
+    },
+    {
+      "id": "bus",
+      "name": "公交车",
+      "name_en": "bus",
+      "prompt": "请识别图片中的公交车，并标注其边界框"
+    },
+    {
+      "id": "motorcycle",
+      "name": "摩托车",
+      "name_en": "motorcycle",
+      "prompt": "请识别图片中的摩托车，并标注其边界框"
+    },
+    {
+      "id": "bicycle",
+      "name": "自行车",
+      "name_en": "bicycle",
+      "prompt": "请识别图片中的自行车，并标注其边界框"
+    },
+    {
+      "id": "traffic_sign",
+      "name": "交通标志",
+      "name_en": "traffic sign",
+      "prompt": "请识别图片中的交通标志（如红绿灯、指示牌等），并标注其边界框"
+    },
+    {
+      "id": "animal",
+      "name": "动物",
+      "name_en": "animal",
+      "prompt": "请识别图片中的动物（如猫、狗等），并标注其边界框"
+    }
+  ]
+}

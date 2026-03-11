@@ -1,0 +1,85 @@
+{
+  "paths": {
+    "uploads": "uploads",
+    "annotations": "annotations",
+    "yolo_export": "yolo_export",
+    "logs": "logs"
+  },
+  "log": {
+    "enabled": true,
+    "filename": "annotations.txt"
+  },
+  "prompt": {
+    "templates": {
+      "default": "请识别图片中的{labels}，返回JSON数组格式的边界框信息：class、x_center、y_center、width、height（归一化0-1）",
+      "strict": "Analyze this image. Detect: {labels}. Output ONLY valid JSON array: [{\"class\":\"X\",\"x_center\":0.5,\"y_center\":0.5,\"width\":0.2,\"height\":0.3}]",
+      "detailed": "请详细分析图片，识别以下物体：{labels}。对于每个物体，返回类别、边界框坐标（归一化0-1）、置信度。返回JSON数组格式。"
+    },
+    "output_format": {
+      "fields": ["class", "x_center", "y_center", "width", "height"],
+      "normalize": true,
+      "confidence": false
+    }
+  },
+  "yolo": {
+    "format": "yolo",
+    "coordinate_type": "center",
+    "normalized": true,
+    "class_start": 0,
+    "dataset_structure": {
+      "root": "dataset",
+      "images": "images",
+      "labels": "labels",
+      "subsets": ["train", "val", "test"]
+    },
+    "data_yaml": {
+      "path": "dataset",
+      "train": "images/train",
+      "val": "images/val",
+      "test": "images/test",
+      "nc": 10,
+      "names": {
+        "0": "person",
+        "1": "vehicle",
+        "2": "traffic_sign",
+        "3": "car",
+        "4": "truck",
+        "5": "bus",
+        "6": "motorcycle",
+        "7": "bicycle",
+        "8": "animal",
+        "9": "other"
+      }
+    }
+  },
+  "labels": {
+    "groups": [
+      {"id": "default", "name": "默认组", "icon": "📦"},
+      {"id": "vehicle", "name": "车辆", "icon": "🚗"},
+      {"id": "person", "name": "行人", "icon": "🚶"}
+    ],
+    "items": [
+      {
+        "id": "person_001",
+        "group_id": "person",
+        "name_cn": "行人",
+        "name_en": "person",
+        "class_id": 0,
+        "description": "图片中的人物",
+        "prompt": "请识别图片中的行人，并标注其位置和边界框"
+      },
+      {
+        "id": "car_001",
+        "group_id": "vehicle", 
+        "name_cn": "汽车",
+        "name_en": "car",
+        "class_id": 3,
+        "description": "包括轿车、SUV等小型车辆",
+        "prompt": "请识别图片中的汽车（包括轿车、SUV等），并标注其边界框"
+      }
+    ]
+  },
+  "model": {
+    "default": "kimi-kvl"
+  }
+}

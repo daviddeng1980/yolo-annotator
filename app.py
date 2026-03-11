@@ -1,0 +1,672 @@
+# YOLO 图片标注工具 - Flask 后端
+
+import os
+import json
+import re
+import hashlib
+import base64
+import requests
+from datetime import datetime
+from flask import Flask, request, jsonify, send_from_directory
+from flask_cors import CORS
+from werkzeug.utils import secure_filename
+
+app = Flask(__name__)
+CORS(app)
+
+# ========== 配置 ==========
+
+CONFIG_FILE = 'config.json'
+ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp'}
+
+# 默认配置
+DEFAULT_CONFIG = {
+    "paths": {
+        "uploads": "uploads",
+        "annotations": "annotations",
+        "yolo_export": "yolo_export",
+        "logs": "logs"
+    },
+    "log": {
+        "enabled": True,
+        "filename": "annotations.txt"
+    },
+    "prompt": {
+        "templates": {
+            "default": "请分析这张图片，识别以下物体类别：{labels}。返回严格JSON数组格式：[{{\"label\":\"名称\",\"x_center\":0.5,\"y_center\":0.5,\"width\":0.2,\"height\":0.4}}]。坐标归一化0-1，中心点格式。无结果返回[]。"
+        },
+        "model": "abab6.5s-chat"
+    },
+    "labels": {
+        "groups": [
+            {"id": "default", "name": "默认组", "icon": "📦"},
+            {"id": "vehicle", "name": "车辆", "icon": "🚗"},
+            {"id": "person", "name": "行人", "icon": "🚶"}
+        ],
+        "items": [
+            {"id": "person_001", "group_id": "person", "name_cn": "行人", "name_en": "person", "class_id": 0},
+            {"id": "car_001", "group_id": "vehicle", "name_cn": "汽车", "name_en": "car", "class_id": 3},
+            {"id": "truck_001", "group_id": "vehicle", "name_cn": "卡车", "name_en": "truck", "class_id": 4},
+            {"id": "bus_001", "group_id": "vehicle", "name_cn": "公交车", "name_en": "bus", "class_id": 5}
+        ]
+    },
+    "model": {
+        "api_key": "",
+        "provider": "minimax",
+        "model": "abab6.5s-chat",
+        "base_url": "https://api.minimax.chat/v1/text/chatcompletion_v2"
+    }
+}
+
+
+def load_config():
+    """加载配置文件"""
+    if os.path.exists(CONFIG_FILE):
+        with open(CONFIG_FILE, 'r', encoding='utf-8') as f:
+            return json.load(f)
+    return DEFAULT_CONFIG.copy()
+
+
+def save_config(config):
+    """保存配置文件"""
+    with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
+        json.dump(config, f, ensure_ascii=False, indent=2)
+
+
+def get_path(key):
+    """获取路径配置"""
+    config = load_config()
+    return config.get('paths', {}).get(key, key)
+
+
+# 初始化目录
+UPLOAD_DIR = get_path('uploads')
+ANNOTATION_DIR = get_path('annotations')
+YOLO_EXPORT_DIR = get_path('yolo_export')
+LOG_DIR = get_path('logs')
+
+for d in [UPLOAD_DIR, ANNOTATION_DIR, YOLO_EXPORT_DIR, LOG_DIR]:
+    os.makedirs(d, exist_ok=True)
+
+
+# ========== 工具函数 ==========
+
+def allowed_file(filename):
+    return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
+
+
+def encode_image(image_path):
+    """图片转 Base64"""
+    with open(image_path, 'rb') as f:
+        return base64.b64encode(f.read()).decode('utf-8')
+
+
+def generate_label_id(name_cn, group_id):
+    """自动生成 Label ID"""
+    prefix = ''.join([c[0] for c in name_cn[:2] if '\u4e00' <= c <= '\u9fff'])
+    if not prefix:
+        prefix = group_id[:2]
+    hash_suffix = hashlib.md5(name_cn.encode()).hexdigest()[:4]
+    return f"{prefix.lower()}_{hash_suffix}"
+
+
+# ========== 日志系统 ==========
+
+def save_log(action, image_info, detail=""):
+    """保存操作日志"""
+    config = load_config()
+    if not config.get('log', {}).get('enabled', True):
+        return
+    
+    log_file = os.path.join(LOG_DIR, config.get('log', {}).get('filename', 'annotations.txt'))
+    
+    with open(log_file, 'a', encoding='utf-8') as f:
+        f.write("=" * 60 + "\n")
+        f.write(f"时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+        f.write(f"操作: {action}\n")
+        if image_info:
+            f.write(f"图片: {image_info.get('filename', 'N/A')}\n")
+        if detail:
+            f.write(f"详情: {detail}\n")
+        f.write("\n")
+
+
+# ========== API 模型调用 ==========
+
+def call_vision_model(image_path, prompt):
+    """调用视觉模型"""
+    config = load_config()
+    model_config = config.get('model', {})
+    
+    api_key = model_config.get('api_key', '')
+    base_url = model_config.get('base_url', '')
+    model_name = model_config.get('model', 'abab6.5s-chat')
+    
+    if not api_key:
+        return [], "请先配置 API Key"
+    
+    img_base64 = encode_image(image_path)
+    
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json"
+    }
+    
+    payload = {
+        "model": model_name,
+        "messages": [{
+            "role": "user",
+            "content": [
+                {"type": "text", "text": prompt},
+                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img_base64}"}}
+            ]
+        }]
+    }
+    
+    try:
+        response = requests.post(base_url, headers=headers, json=payload, timeout=60)
+        
+        if response.status_code != 200:
+            return [], f"API 错误: {response.status_code}"
+        
+        result = response.json()
+        
+        if result.get('base_resp', {}).get('status_code') != 0:
+            return [], f"API 错误: {result.get('base_resp', {}).get('status_msg', '')}"
+        
+        text = result['choices'][0]['message']['content']
+        return text, None
+        
+    except Exception as e:
+        return [], str(e)
+
+
+def parse_detection_result(text):
+    """解析检测结果"""
+    annotations = []
+    
+    # 尝试多种方式提取 JSON
+    patterns = [
+        r'```json\s*(\[.*?\])\s*```',  # markdown json 块
+        r'\[.*\]',  # 任意 JSON 数组
+    ]
+    
+    for pattern in patterns:
+        match = re.search(pattern, text, re.DOTALL)
+        if match:
+            try:
+                data = json.loads(match.group(1))
+                if isinstance(data, list) and len(data) > 0:
+                    for item in data:
+                        ann = {
+                            'label': item.get('label', ''),
+                            'x_center': float(item.get('x_center', 0)),
+                            'y_center': float(item.get('y_center', 0)),
+                            'width': float(item.get('width', 0)),
+                            'height': float(item.get('height', 0))
+                        }
+                        annotations.append(ann)
+                    break
+            except:
+                continue
+    
+    return annotations
+
+
+def convert_to_yolo(annotations, label_mapping):
+    """转换为 YOLO 格式"""
+    yolo_lines = []
+    
+    for ann in annotations:
+        label = ann.get('label', '')
+        class_id = label_mapping.get(label, -1)
+        
+        if class_id >= 0:
+            line = f"{class_id} {ann['x_center']:.6f} {ann['y_center']:.6f} {ann['width']:.6f} {ann['height']:.6f}"
+            yolo_lines.append(line)
+    
+    return yolo_lines
+
+
+# ========== 路由 ==========
+
+# 静态文件
+@app.route('/static/<path:filename>')
+def serve_static(filename):
+    return send_from_directory('static', filename)
+
+
+@app.route('/')
+def index():
+    return send_from_directory('templates', 'demo.html')
+
+
+@app.route('/demo')
+def demo():
+    return send_from_directory('templates', 'demo.html')
+
+
+# ---------- 前端兼容接口 ----------
+@app.route('/list_uploads')
+def list_uploads():
+    """前端兼容：图片列表"""
+    images = []
+    
+    for f in os.listdir(UPLOAD_DIR):
+        if allowed_file(f):
+            anno_file = os.path.join(ANNOTATION_DIR, os.path.splitext(f)[0] + '.txt')
+            has_annotation = os.path.exists(anno_file)
+            
+            anno_count = 0
+            if has_annotation:
+                with open(anno_file, 'r') as af:
+                    anno_count = len(af.readlines())
+            
+            images.append({
+                'filename': f,
+                'url': f'/uploads/{f}',
+                'has_annotation': has_annotation,
+                'annotation_count': anno_count
+            })
+    
+    return jsonify({'images': images, 'total': len(images)})
+
+
+@app.route('/annotate', methods=['POST'])
+def annotate():
+    """前端兼容：AI识别"""
+    data = request.json
+    filename = data.get('filename', '')
+    selected_labels = data.get('labels', [])
+    
+    if not filename:
+        return jsonify({'error': 'No filename'}), 400
+    
+    filepath = os.path.join(UPLOAD_DIR, filename)
+    if not os.path.exists(filepath):
+        return jsonify({'error': 'File not found'}), 404
+    
+    # 构建 prompt
+    config = load_config()
+    template = config.get('prompt', {}).get('templates', {}).get('default', '')
+    
+    labels_config = config.get('labels', {})
+    label_names = []
+    label_mapping = {}
+    
+    for item in labels_config.get('items', []):
+        name = item.get('name_cn', '')
+        if name:
+            label_names.append(name)
+            label_mapping[name] = item.get('class_id', 0)
+    
+    if selected_labels:
+        label_names = [l for l in label_names if l in selected_labels]
+    
+    labels_text = "、".join(label_names)
+    prompt = template.replace("{labels}", labels_text)
+    
+    # 调用模型
+    result_text, error = call_vision_model(filepath, prompt)
+    
+    if error:
+        return jsonify({'error': error}), 500
+    
+    # 解析结果
+    annotations = parse_detection_result(result_text)
+    
+    # 转换为 YOLO 格式并保存
+    yolo_lines = convert_to_yolo(annotations, label_mapping)
+    
+    anno_file = os.path.join(ANNOTATION_DIR, os.path.splitext(filename)[0] + '.txt')
+    with open(anno_file, 'w') as f:
+        f.write('\n'.join(yolo_lines))
+    
+    save_log("AI识别", {'filename': filename}, f"识别到 {len(annotations)} 个物体")
+    
+    return jsonify({
+        'success': True,
+        'annotations': annotations,
+        'yolo_lines': yolo_lines,
+        'count': len(annotations)
+    })
+
+
+@app.route('/save_annotation', methods=['POST'])
+def save_annotationCompat():
+    """前端兼容：保存标注"""
+    data = request.json
+    filename = data.get('filename', '')
+    annotations = data.get('annotations', [])
+    
+    if not filename:
+        return jsonify({'error': 'No filename'}), 400
+    
+    anno_file = os.path.join(ANNOTATION_DIR, os.path.splitext(filename)[0] + '.txt')
+    
+    with open(anno_file, 'w') as f:
+        f.write('\n'.join(annotations))
+    
+    save_log("保存标注", {'filename': filename}, f"保存了 {len(annotations)} 个标注")
+    
+    return jsonify({'success': True})
+
+
+# ---------- 图片上传 ----------
+@app.route('/upload', methods=['POST'])
+def upload_file():
+    if 'file' not in request.files:
+        return jsonify({'error': 'No file part'}), 400
+    
+    files = request.files.getlist('file')
+    uploaded = []
+    
+    for f in files:
+        if f and allowed_file(f.filename):
+            filename = secure_filename(f.filename)
+            filepath = os.path.join(UPLOAD_DIR, filename)
+            f.save(filepath)
+            uploaded.append({'filename': filename, 'url': f'/uploads/{filename}'})
+    
+    return jsonify({'files': uploaded, 'count': len(uploaded)})
+
+
+@app.route('/uploads/<filename>')
+def serve_upload(filename):
+    return send_from_directory(UPLOAD_DIR, filename)
+
+
+# ---------- 图片列表 ----------
+@app.route('/api/images', methods=['GET'])
+def list_images():
+    """获取图片列表"""
+    images = []
+    
+    for f in os.listdir(UPLOAD_DIR):
+        if allowed_file(f):
+            # 检查是否有标注
+            anno_file = os.path.join(ANNOTATION_DIR, os.path.splitext(f)[0] + '.txt')
+            has_annotation = os.path.exists(anno_file)
+            
+            # 读取标注数量
+            anno_count = 0
+            if has_annotation:
+                with open(anno_file, 'r') as af:
+                    anno_count = len(af.readlines())
+            
+            images.append({
+                'filename': f,
+                'url': f'/uploads/{f}',
+                'has_annotation': has_annotation,
+                'annotation_count': anno_count
+            })
+    
+    return jsonify({'images': images, 'total': len(images)})
+
+
+# ---------- AI 识别 ----------
+@app.route('/api/annotate', methods=['POST'])
+def annotate_image():
+    """AI 识别图片"""
+    data = request.json
+    filename = data.get('filename', '')
+    selected_labels = data.get('labels', [])
+    
+    if not filename:
+        return jsonify({'error': 'No filename'}), 400
+    
+    filepath = os.path.join(UPLOAD_DIR, filename)
+    if not os.path.exists(filepath):
+        return jsonify({'error': 'File not found'}), 404
+    
+    # 构建 prompt
+    config = load_config()
+    template = config.get('prompt', {}).get('templates', {}).get('default', '')
+    
+    # 获取标签名称
+    labels_config = config.get('labels', {})
+    label_names = []
+    label_mapping = {}
+    
+    for item in labels_config.get('items', []):
+        name = item.get('name_cn', '')
+        if name:
+            label_names.append(name)
+            label_mapping[name] = item.get('class_id', 0)
+    
+    # 如果指定了标签，只用指定的
+    if selected_labels:
+        label_names = [l for l in label_names if l in selected_labels]
+    
+    labels_text = "、".join(label_names)
+    
+    # 使用 replace 而不是 format，避免花括号冲突
+    prompt = template.replace("{labels}", labels_text)
+    
+    # 调用模型
+    result_text, error = call_vision_model(filepath, prompt)
+    
+    if error:
+        return jsonify({'error': error}), 500
+    
+    # 解析结果
+    annotations = parse_detection_result(result_text)
+    
+    # 转换为 YOLO 格式并保存
+    yolo_lines = convert_to_yolo(annotations, label_mapping)
+    
+    anno_file = os.path.join(ANNOTATION_DIR, os.path.splitext(filename)[0] + '.txt')
+    with open(anno_file, 'w') as f:
+        f.write('\n'.join(yolo_lines))
+    
+    # 记录日志
+    save_log("AI识别", {'filename': filename}, f"识别到 {len(annotations)} 个物体")
+    
+    return jsonify({
+        'success': True,
+        'annotations': annotations,
+        'yolo_lines': yolo_lines,
+        'count': len(annotations)
+    })
+
+
+# ---------- 标注管理 ----------
+@app.route('/api/annotations/<filename>', methods=['GET'])
+def get_annotation(filename):
+    """获取标注"""
+    anno_file = os.path.join(ANNOTATION_DIR, os.path.splitext(filename)[0] + '.txt')
+    
+    if not os.path.exists(anno_file):
+        return jsonify({'annotations': []})
+    
+    with open(anno_file, 'r') as f:
+        lines = f.readlines()
+    
+    return jsonify({
+        'filename': filename,
+        'annotations': [l.strip() for l in lines if l.strip()]
+    })
+
+
+@app.route('/api/annotations/<filename>', methods=['POST'])
+def save_annotation(filename):
+    """保存标注"""
+    data = request.json
+    annotations = data.get('annotations', [])
+    
+    anno_file = os.path.join(ANNOTATION_DIR, os.path.splitext(filename)[0] + '.txt')
+    
+    with open(anno_file, 'w') as f:
+        f.write('\n'.join(annotations))
+    
+    # 记录日志
+    save_log("保存标注", {'filename': filename}, f"保存了 {len(annotations)} 个标注")
+    
+    return jsonify({'success': True})
+
+
+# ---------- 导出 ----------
+@app.route('/api/export/<filename>')
+def export_yolo(filename):
+    """导出 YOLO 格式"""
+    return send_from_directory(ANNOTATION_DIR, os.path.splitext(filename)[0] + '.txt')
+
+
+# ---------- 标签管理 ----------
+@app.route('/api/labels', methods=['GET'])
+def get_labels():
+    """获取标签配置"""
+    config = load_config()
+    return jsonify(config.get('labels', {}))
+
+
+@app.route('/api/labels', methods=['POST'])
+def save_labels():
+    """保存标签配置"""
+    data = request.json
+    config = load_config()
+    config['labels'] = data
+    save_config(config)
+    return jsonify({'success': True})
+
+
+@app.route('/api/labels/groups', methods=['POST'])
+def add_label_group():
+    """添加标签组"""
+    data = request.json
+    config = load_config()
+    
+    groups = config.get('labels', {}).get('groups', [])
+    groups.append({
+        'id': data.get('id', ''),
+        'name': data.get('name', ''),
+        'icon': data.get('icon', '📦')
+    })
+    
+    config.setdefault('labels', {})['groups'] = groups
+    save_config(config)
+    
+    return jsonify({'success': True})
+
+
+@app.route('/api/labels/items', methods=['POST'])
+def add_label():
+    """添加标签"""
+    data = request.json
+    config = load_config()
+    
+    # 自动生成 ID
+    label_id = generate_label_id(data.get('name_cn', ''), data.get('group_id', 'default'))
+    
+    label_item = {
+        'id': label_id,
+        'group_id': data.get('group_id', 'default'),
+        'name_cn': data.get('name_cn', ''),
+        'name_en': data.get('name_en', ''),
+        'class_id': data.get('class_id', 0)
+    }
+    
+    items = config.setdefault('labels', {}).setdefault('items', [])
+    items.append(label_item)
+    
+    save_config(config)
+    
+    return jsonify({'success': True, 'label': label_item})
+
+
+# ---------- 配置管理 ----------
+
+@app.route('/api/models', methods=['GET'])
+def get_models():
+    """获取模型列表（前端兼容）"""
+    config = load_config()
+    model = config.get('model', {})
+    
+    models = [{
+        'id': model.get('provider', 'minimax'),
+        'name': f"MiniMax {model.get('model', 'abab6.5s-chat')}",
+        'api_key': '***' if model.get('api_key') else '',
+        'enabled': True
+    }]
+    
+    return jsonify({'models': models, 'default': models[0]['id']})
+
+
+@app.route('/api/config', methods=['GET'])
+def get_config():
+    """获取配置（隐藏 API Key）"""
+    config = load_config()
+    # 隐藏敏感信息
+    if 'model' in config and 'api_key' in config['model']:
+        config['model']['api_key'] = '***' if config['model']['api_key'] else ''
+    return jsonify(config)
+
+
+@app.route('/api/config', methods=['POST'])
+def save_config_api():
+    """保存配置"""
+    data = request.json
+    save_config(data)
+    return jsonify({'success': True})
+
+
+@app.route('/api/model/test', methods=['POST'])
+def test_model():
+    """测试模型连接"""
+    data = request.json
+    api_key = data.get('api_key', '')
+    
+    if not api_key:
+        return jsonify({'error': 'No API Key'}), 400
+    
+    # 测试调用
+    url = "https://api.minimax.chat/v1/text/chatcompletion_v2"
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json"
+    }
+    
+    payload = {
+        "model": "abab6.5s-chat",
+        "messages": [{"role": "user", "content": "hi"}]
+    }
+    
+    try:
+        response = requests.post(url, headers=headers, json=payload, timeout=10)
+        if response.status_code == 200:
+            return jsonify({'success': True, 'message': '连接成功'})
+        else:
+            return jsonify({'error': f'错误: {response.status_code}'}), 500
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+# ---------- 日志 ----------
+@app.route('/api/logs', methods=['GET'])
+def get_logs():
+    """获取日志"""
+    config = load_config()
+    log_file = os.path.join(LOG_DIR, config.get('log', {}).get('filename', 'annotations.txt'))
+    
+    if not os.path.exists(log_file):
+        return jsonify({'logs': ''})
+    
+    with open(log_file, 'r', encoding='utf-8') as f:
+        content = f.read()
+    
+    return jsonify({'logs': content, 'file': log_file})
+
+
+# ========== 启动 ==========
+
+if __name__ == '__main__':
+    print(f"""
+🚀 YOLO 图片标注工具
+   上传目录: {UPLOAD_DIR}
+   标注目录: {ANNOTATION_DIR}
+   导出目录: {YOLO_EXPORT_DIR}
+   日志目录: {LOG_DIR}
+   
+   访问: http://localhost:5000
+""")
+    app.run(debug=True, host='0.0.0.0', port=5000)

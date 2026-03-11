@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YOLO 图片标注工具 - Demo</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #0f0f23 0%, #1a1a2e 50%, #16213e 100%);
+            min-height: 100vh;
+            color: #e0e0e0;
+        }
+        
+        .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
+        
+        /* Header */
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 20px 30px;
+            background: rgba(255,255,255,0.03);
+            border-radius: 16px;
+            margin-bottom: 24px;
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+        
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        
+        .logo h1 {
+            font-size: 1.5rem;
+            background: linear-gradient(90deg, #00d4ff, #7c3aed);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        
+        .model-select-wrap {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        
+        .model-select-wrap select {
+            padding: 10px 16px;
+            background: rgba(0,0,0,0.4);
+            border: 1px solid #333;
+            border-radius: 8px;
+            color: #fff;
+            font-size: 0.9rem;
+            min-width: 180px;
+        }
+        
+        .btn-config {
+            padding: 10px 16px;
+            background: linear-gradient(135deg, #7c3aed, #5b21b6);
+            border: none;
+            border-radius: 8px;
+            color: white;
+            cursor: pointer;
+            font-size: 0.9rem;
+        }
+        
+        /* Main Content */
+        .main-content {
+            display: grid;
+            grid-template-columns: 280px 1fr 320px;
+            gap: 20px;
+        }
+        
+        /* Panels */
+        .panel {
+            background: rgba(255,255,255,0.03);
+            border-radius: 16px;
+            padding: 20px;
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+        
+        .panel-title {
+            font-size: 0.85rem;
+            color: #888;
+            margin-bottom: 16px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        /* Upload Area */
+        .upload-section { grid-column: 1 / -1; margin-bottom: 0; }
+        
+        .drop-zone {
+            border: 2px dashed #3a3a5c;
+            border-radius: 16px;
+            padding: 40px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+            background: rgba(0,212,255,0.02);
+        }
+        
+        .drop-zone:hover {
+            border-color: #00d4ff;
+            background: rgba(0,212,255,0.05);
+        }
+        
+        .drop-zone .icon { font-size: 3rem; margin-bottom: 12px; }
+        .drop-zone p { color: #888; }
+        
+        .upload-options {
+            display: flex;
+            gap: 20px;
+            width: 100%;
+        }
+        
+        .upload-option {
+            flex: 1;
+            padding: 25px;
+            border-radius: 12px;
+            background: rgba(255,255,255,0.02);
+            transition: all 0.2s;
+            cursor: pointer;
+        }
+        
+        .upload-option:hover {
+            background: rgba(0,212,255,0.1);
+        }
+        
+        .upload-option .icon { font-size: 2.5rem; margin-bottom: 10px; display: block; }
+        .upload-option h4 { font-size: 0.95rem; color: #fff; margin-bottom: 6px; }
+        .upload-option p { font-size: 0.8rem; color: #666; margin: 0; }
+        
+        .upload-option input { display: none; }
+        
+        /* Image List */
+        .image-list { max-height: 400px; overflow-y: auto; }
+        
+        .image-item {
+            padding: 12px;
+            margin-bottom: 8px;
+            background: rgba(255,255,255,0.03);
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-size: 0.85rem;
+        }
+        
+        .image-item:hover { background: rgba(0,212,255,0.1); }
+        .image-item.active { 
+            background: rgba(0,212,255,0.2); 
+            border-left: 3px solid #00d4ff;
+        }
+        
+        /* Canvas Area */
+        .canvas-area {
+            min-height: 500px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(0,0,0,0.2);
+            border-radius: 12px;
+            position: relative;
+            cursor: crosshair;
+        }
+        
+        .canvas-area.annotating {
+            cursor: crosshair;
+        }
+        
+        /* 标注框 */
+        .bbox-overlay {
+            position: absolute;
+            border: 2px solid #00d4ff;
+            background: rgba(0,212,255,0.15);
+            cursor: move;
+        }
+        
+        .bbox-overlay .label {
+            position: absolute;
+            top: -22px;
+            left: -2px;
+            padding: 2px 8px;
+            background: #00d4ff;
+            color: #000;
+            font-size: 11px;
+            font-weight: bold;
+            border-radius: 4px 4px 4px 0;
+            white-space: nowrap;
+        }
+        
+        .bbox-overlay.selected {
+            border-color: #f59e0b;
+            box-shadow: 0 0 10px rgba(245,158,11,0.5);
+        }
+        
+        .bbox-overlay .delete-btn {
+            position: absolute;
+            top: -10px;
+            right: -10px;
+            width: 18px;
+            height: 18px;
+            background: #ef4444;
+            color: white;
+            border-radius: 50%;
+            font-size: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            display: none;
+        }
+        
+        .bbox-overlay.selected .delete-btn {
+            display: flex;
+        }
+        
+        /* 图片工具栏 */
+        .image-toolbar {
+            position: relative;
+            z-index: 10;
+        }
+        
+        .label-pick-btn.selected {
+            background: rgba(0,212,255,0.3) !important;
+            border-color: #00d4ff !important;
+            color: #00d4ff !important;
+        }
+        
+        .canvas-placeholder { text-align: center; color: #555; }
+        .canvas-placeholder .icon { font-size: 4rem; margin-bottom: 16px; }
+        
+        /* Annotation Panel */
+        .anno-actions {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        
+        .btn-anno {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 0.85rem;
+            font-weight: 500;
+        }
+        
+        .btn-ai {
+            background: linear-gradient(135deg, #7c3aed, #00d4ff);
+            color: white;
+        }
+        
+        .btn-save { background: #10b981; color: white; }
+        .btn-export { background: #f59e0b; color: white; }
+        
+        .annotation-items { max-height: 350px; overflow-y: auto; }
+        
+        .annotation-item {
+            background: rgba(255,255,255,0.05);
+            border-radius: 10px;
+            padding: 14px;
+            margin-bottom: 12px;
+        }
+        
+        .annotation-item label {
+            display: block;
+            font-size: 0.75rem;
+            color: #888;
+            margin-bottom: 6px;
+        }
+        
+        .annotation-item select,
+        .annotation-item input {
+            width: 100%;
+            padding 10px;
+: 8px            background: rgba(0,0,0,0.3);
+            border: 1px solid #333;
+            border-radius: 6px;
+            color: #fff;
+            font-size: 0.8rem;
+            margin-bottom: 8px;
+        }
+        
+        .coords-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+        
+        .btn-delete {
+            width: 100%;
+            padding: 6px;
+            background: #ef4444;
+            border: none;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+        }
+        
+        /* Labels Panel */
+        .labels-panel { grid-column: 1 / -1; }
+        
+        .labels-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 16px;
+        }
+        
+        .labels-header h3 { font-size: 0.9rem; color: #888; }
+        
+        .btn-add-label {
+            padding: 8px 16px;
+            background: #10b981;
+            border: none;
+            border-radius: 8px;
+            color: white;
+            cursor: pointer;
+            font-size: 0.85rem;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        
+        .labels-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        
+        .label-tag {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 14px;
+            background: rgba(0,212,255,0.1);
+            border: 1px solid transparent;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            cursor: pointer;
+        }
+        
+        .label-tag.selected { background: rgba(0,212,255,0.3); border-color: #00d4ff; }
+        .label-tag .delete { color: #ff6b6b; cursor: pointer; font-weight: bold; }
+        
+        .labels-hint { margin-top: 12px; font-size: 0.75rem; color: #666; }
+        
+        /* ===== 标签管理弹窗 ===== */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.8);
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .modal.show { display: flex; }
+        
+        .modal-content {
+            background: #1a1a2e;
+            border-radius: 16px;
+            width: 90%;
+            max-width: 700px;
+            max-height: 85vh;
+            overflow-y: auto;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 20px 24px;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+        
+        .modal-header h2 {
+            font-size: 1.2rem;
+            color: #00d4ff;
+        }
+        
+        .modal-close {
+            font-size: 1.5rem;
+            color: #888;
+            cursor: pointer;
+        }
+        
+        .modal-body { padding: 24px; }
+        
+        /* 标签列表 */
+        .label-list-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 16px;
+        }
+        
+        .label-list-title {
+            font-size: 0.9rem;
+            color: #888;
+        }
+        
+        .existing-labels {
+            max-height: 300px;
+            overflow-y: auto;
+            margin-bottom: 24px;
+        }
+        
+        .existing-label-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 16px;
+            background: rgba(255,255,255,0.03);
+            border-radius: 10px;
+            margin-bottom: 10px;
+        }
+        
+        .existing-label-info {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        
+        .label-badge {
+            padding: 4px 10px;
+            background: rgba(0,212,255,0.2);
+            border-radius: 12px;
+            font-size: 0.75rem;
+            color: #00d4ff;
+        }
+        
+        .label-actions {
+            display: flex;
+            gap: 8px;
+        }
+        
+        .btn-edit, .btn-delete-label {
+            padding: 6px 12px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.75rem;
+        }
+        
+        .btn-edit { background: #3b82f6; color: white; }
+        .btn-delete-label { background: #ef4444; color: white; }
+        
+        /* 添加/编辑表单 */
+        .label-form {
+            background: rgba(255,255,255,0.02);
+            border-radius: 12px;
+            padding: 20px;
+        }
+        
+        .form-title {
+            font-size: 1rem;
+            color: #fff;
+            margin-bottom: 16px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .form-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            margin-bottom: 16px;
+        }
+        
+        .form-group { }
+        
+        .form-group label {
+            display: block;
+            font-size: 0.8rem;
+            color: #888;
+            margin-bottom: 6px;
+        }
+        
+        .form-group input,
+        .form-group textarea {
+            width: 100%;
+            padding: 10px 12px;
+            background: rgba(0,0,0,0.3);
+            border: 1px solid #333;
+            border-radius: 8px;
+            color: #fff;
+            font-size: 0.9rem;
+        }
+        
+        .form-group textarea {
+            min-height: 80px;
+            resize: vertical;
+        }
+        
+        .form-group input:focus,
+        .form-group textarea:focus {
+            outline: none;
+            border-color: #00d4ff;
+        }
+        
+        .form-group .hint {
+            font-size: 0.7rem;
+            color: #666;
+            margin-top: 4px;
+        }
+        
+        /* AI 生成提示词按钮 */
+        .generate-prompt-wrap {
+            display: flex;
+            align-items: flex-end;
+            gap: 10px;
+        }
+        
+        .btn-generate-prompt {
+            padding: 10px 16px;
+            background: linear-gradient(135deg, #7c3aed, #00d4ff);
+            border: none;
+            border-radius: 8px;
+            color: white;
+            cursor: pointer;
+            font-size: 0.85rem;
+            white-space: nowrap;
+        }
+        
+        .modal-footer {
+            padding: 20px 24px;
+            border-top: 1px solid rgba(255,255,255,0.1);
+            display: flex;
+            justify-content: flex-end;
+            gap: 12px;
+        }
+        
+        .btn-cancel {
+            padding: 10px 20px;
+            background: transparent;
+            border: 1px solid #444;
+            border-radius: 8px;
+            color: #888;
+            cursor: pointer;
+        }
+        
+        .btn-submit {
+            padding: 10px 24px;
+            background: #10b981;
+            border: none;
+            border-radius: 8px;
+            color: white;
+            cursor: pointer;
+            font-size: 0.9rem;
+        }
+        
+        .edit-anno-item:hover {
+            background: rgba(0,212,255,0.15) !important;
+        }
+        
+        /* Demo Note */
+        .demo-note {
+            text-align: center;
+            padding: 20px;
+            color: #f59e0b;
+            background: rgba(245,158,11,0.1);
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: rgba(255,255,255,0.02); }
+        ::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="demo-note">
+            🎨 Demo - 点击「✏️ 编辑模式」按钮查看标注编辑功能
+        </div>
+        
+        <header>
+            <div class="logo">
+                <span style="font-size: 1.8rem;">🔍</span>
+                <h1>YOLO 图片标注工具</h1>
+            </div>
+            <div class="model-select-wrap">
+                <select>
+                    <option>🌟 Kimi VL</option>
+                    <option>Claude 3.5 Sonnet</option>
+                </select>
+                <button class="btn-config">⚙️ 配置</button>
+            </div>
+        </header>
+        
+        <div class="main-content">
+            <div class="panel upload-section">
+                <div class="drop-zone">
+                    <div class="upload-options">
+                        <label class="upload-option">
+                            <input type="file" multiple accept="image/*" webkitdirectory>
+                            <span class="icon">📂</span>
+                            <h4>📁 选择文件夹</h4>
+                            <p>上传整个文件夹的图片</p>
+                        </label>
+                        <label class="upload-option">
+                            <input type="file" multiple accept="image/*">
+                            <span class="icon">🖼️</span>
+                            <h4>🖼️ 选择文件</h4>
+                            <p>选择单张或多张图片</p>
+                        </label>
+                        <div class="upload-option" id="dropArea">
+                            <span class="icon">📥</span>
+                            <h4>📥 拖拽上传</h4>
+                            <p>拖拽图片到此处</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="panel">
+                <div class="panel-title">📋 图片列表 <span style="color:#666">(共 12 张)</span></div>
+                <div class="image-list">
+                    <div class="image-item active">📁 traffic/001.jpg <span style="color:#10b981">✓</span></div>
+                    <div class="image-item">📁 traffic/002.jpg</div>
+                    <div class="image-item">📁 traffic/003.jpg</div>
+                    <div class="image-item">📁 road/001.jpg</div>
+                    <div class="image-item">📁 road/002.jpg</div>
+                    <div class="image-item">📁 bus/001.jpg</div>
+                    <div class="image-item" style="color:#888;">... 还有 5 张</div>
+                </div>
+            </div>
+            
+            <div class="panel" style="padding: 0; overflow: hidden;">
+                <!-- 图片区域工具栏 -->
+                <div class="image-toolbar" id="imageToolbar" style="padding: 12px 16px; background: rgba(0,0,0,0.5); display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                    <button class="tool-btn" id="drawTool" style="padding: 8px 16px; background: #3b82f6; border: none; border-radius: 6px; color: white; cursor: pointer;">
+                        ✏️ 标注
+                    </button>
+                    <div id="labelPicker" style="display: none; gap: 8px; flex: 1; align-items: center;">
+                        <span style="color:#888;font-size:0.8rem;">标签:</span>
+                        <button class="label-pick-btn" data-label="person" style="padding: 6px 12px; background: rgba(255,255,255,0.1); border: 1px solid #444; border-radius: 20px; color: #fff; cursor: pointer; font-size: 0.75rem;">行人</button>
+                        <button class="label-pick-btn selected" data-label="car" style="padding: 6px 12px; background: rgba(0,212,255,0.3); border: 1px solid #00d4ff; border-radius: 20px; color: #00d4ff; cursor: pointer; font-size: 0.75rem;">汽车</button>
+                        <button class="label-pick-btn" data-label="truck" style="padding: 6px 12px; background: rgba(255,255,255,0.1); border: 1px solid #444; border-radius: 20px; color: #fff; cursor: pointer; font-size: 0.75rem;">卡车</button>
+                        <button class="label-pick-btn" data-label="bus" style="padding: 6px 12px; background: rgba(255,255,255,0.1); border: 1px solid #444; border-radius: 20px; color: #fff; cursor: pointer; font-size: 0.75rem;">公交</button>
+                    </div>
+                    <button id="saveAnnotationBtn" style="display:none; padding: 8px 16px; background: #10b981; border: none; border-radius: 6px; color: white; cursor: pointer;">
+                        💾 保存
+                    </button>
+                    <div style="margin-left: auto; display: flex; gap: 8px; align-items: center;">
+                        <button id="prevImageBtn" style="padding: 8px 12px; background: #444; border: none; border-radius: 6px; color: white; cursor: pointer;">◀ 上一张</button>
+                        <span style="color:#888;font-size:0.8rem;">1 / 12</span>
+                        <button id="nextImageBtn" style="padding: 8px 12px; background: #444; border: none; border-radius: 6px; color: white; cursor: pointer;">下一张 ▶</button>
+                    </div>
+                </div>
+                
+                <div class="canvas-area" id="canvasArea" style="border-radius: 0; min-height: 450px;">
+                    <!-- 示例图片 + 标注 -->
+                    <img src="https://images.unsplash.com/photo-1566008885218-90abf9200ddb?w=800" class="demo-image" alt="Demo">
+                    
+                    <!-- 标注框1 -->
+                    <div class="bbox-overlay selected" style="top: 28%; left: 18%; width: 18%; height: 12%;">
+                        <span class="label">🚗 汽车 car</span>
+                    </div>
+                    
+                    <!-- 标注框2 -->
+                    <div class="bbox-overlay" style="top: 38%; left: 52%; width: 15%; height: 10%;">
+                        <span class="label">🚗 汽车 car</span>
+                    </div>
+                    
+                    <!-- 标注框3 -->
+                    <div class="bbox-overlay" style="top: 55%; left: 35%; width: 22%; height: 15%;">
+                        <span class="label">🚚 卡车 truck</span>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="panel">
+                <div class="anno-actions">
+                    <button class="btn-anno btn-ai" id="aiAnnotateBtn">🤖 AI 自动标注</button>
+                </div>
+                <div class="anno-actions">
+                    <button class="btn-anno btn-save">💾 保存全部</button>
+                    <button class="btn-anno btn-export">📥 导出 YOLO</button>
+                </div>
+                
+                <div class="panel-title">📊 标注统计</div>
+                <div style="background: rgba(255,255,255,0.03); border-radius: 10px; padding: 16px; margin-bottom: 16px;">
+                    <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+                        <span style="color:#888;">已标注图片</span>
+                        <span style="color:#00d4ff;">1 / 12</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+                        <span style="color:#888;">当前图片标注数</span>
+                        <span style="color:#f59e0b;">3 个</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between;">
+                        <span style="color:#888;">标注类别分布</span>
+                        <span style="color:#10b981;">汽车 2 / 卡车 1</span>
+                    </div>
+                </div>
+                
+                <div class="panel-title">💡 操作提示</div>
+                <div style="font-size: 0.8rem; color: #666; line-height: 1.8;">
+                    <p>• 🤖 AI 标注：自动识别并框出目标</p>
+                    <p>• ✏️ 标注：选择标签后在图片上画框</p>
+                    <p>• ◀ ▶ 切换：上一张/下一张图片</p>
+                    <p>• 📥 导出：保存为 YOLO 格式</p>
+                </div>
+            </div>
+            
+            <div class="panel labels-panel">
+                <div class="labels-header">
+                    <h3>🏷️ 标注标签</h3>
+                    <button class="btn-add-label" onclick="document.getElementById('labelModal').classList.add('show')">
+                        + 标签管理
+                    </button>
+                </div>
+                <div class="labels-grid">
+                    <div class="label-tag selected">✓ 行人 person</div>
+                    <div class="label-tag selected">✓ 汽车 car</div>
+                    <div class="label-tag">卡车 truck</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 标签管理弹窗 -->
+    <div class="modal show" id="labelModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>🏷️ 标签管理</h2>
+                <span class="modal-close" onclick="document.getElementById('labelModal').classList.remove('show')">×</span>
+            </div>
+            
+            <div class="modal-body">
+                <!-- 已有标签列表 -->
+                <div class="label-list-header">
+                    <span class="label-list-title">已有标签 (5个)</span>
+                </div>
+                <div class="existing-labels">
+                    <div class="existing-label-item">
+                        <div class="existing-label-info">
+                            <span class="label-badge">ID: person</span>
+                            <span>行人 / person</span>
+                        </div>
+                        <div class="label-actions">
+                            <button class="btn-edit">✏️ 编辑</button>
+                            <button class="btn-delete-label">🗑️</button>
+                        </div>
+                    </div>
+                    <div class="existing-label-item">
+                        <div class="existing-label-info">
+                            <span class="label-badge">ID: car</span>
+                            <span>汽车 / car</span>
+                        </div>
+                        <div class="label-actions">
+                            <button class="btn-edit">✏️ 编辑</button>
+                            <button class="btn-delete-label">🗑️</button>
+                        </div>
+                    </div>
+                    <div class="existing-label-item">
+                        <div class="existing-label-info">
+                            <span class="label-badge">ID: truck</span>
+                            <span>卡车 / truck</span>
+                        </div>
+                        <div class="label-actions">
+                            <button class="btn-edit">✏️ 编辑</button>
+                            <button class="btn-delete-label">🗑️</button>
+                        </div>
+                    </div>
+                    <div class="existing-label-item">
+                        <div class="existing-label-info">
+                            <span class="label-badge">ID: bus</span>
+                            <span>公交车 / bus</span>
+                        </div>
+                        <div class="label-actions">
+                            <button class="btn-edit">✏️ 编辑</button>
+                            <button class="btn-delete-label">🗑️</button>
+                        </div>
+                    </div>
+                    <div class="existing-label-item">
+                        <div class="existing-label-info">
+                            <span class="label-badge">ID: traffic_sign</span>
+                            <span>交通标志 / traffic sign</span>
+                        </div>
+                        <div class="label-actions">
+                            <button class="btn-edit">✏️ 编辑</button>
+                            <button class="btn-delete-label">🗑️</button>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 添加/编辑表单 -->
+                <div class="label-form">
+                    <div class="form-title">➕ 添加新标签</div>
+                    
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>标签 ID *</label>
+                            <input type="text" placeholder="如: dog, cat, person">
+                            <div class="hint">唯一标识，用于 YOLO 标注</div>
+                        </div>
+                        <div class="form-group">
+                            <label>中文名称 *</label>
+                            <input type="text" placeholder="如: 狗">
+                        </div>
+                    </div>
+                    
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>英文名称</label>
+                            <input type="text" placeholder="如: dog">
+                        </div>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>AI 提示词</label>
+                        <div class="generate-prompt-wrap">
+                            <textarea placeholder="请输入给 AI 模型的提示词...">请识别图片中的{中文名}，返回边界框坐标</textarea>
+                            <button class="btn-generate-prompt" onclick="generatePrompt()">✨ AI 生成</button>
+                        </div>
+                        <div class="hint">💡 可用变量: {中文名}, {英文名}</div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="modal-footer">
+                <button class="btn-cancel" onclick="document.getElementById('labelModal').classList.remove('show')">取消</button>
+                <button class="btn-submit">💾 保存标签</button>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        // 工具栏交互
+        const selectTool = document.getElementById('selectTool');
+        const drawTool = document.getElementById('drawTool');
+        const labelPicker = document.getElementById('labelPicker');
+        const saveAnnotationBtn = document.getElementById('saveAnnotationBtn');
+        const canvasArea = document.getElementById('canvasArea');
+        
+        // 浏览模式
+        selectTool.addEventListener('click', function() {
+            selectTool.classList.add('active');
+            drawTool.classList.remove('active');
+            labelPicker.style.display = 'none';
+            saveAnnotationBtn.style.display = 'none';
+            canvasArea.style.cursor = 'default';
+        });
+        
+        // 标注模式
+        drawTool.addEventListener('click', function() {
+            drawTool.classList.add('active');
+            selectTool.classList.remove('active');
+            labelPicker.style.display = 'flex';
+            saveAnnotationBtn.style.display = 'block';
+            canvasArea.style.cursor = 'crosshair';
+        });
+        
+        // 标签选择
+        document.querySelectorAll('.label-pick-btn').forEach(btn => {
+            btn.addEventListener('click', function() {
+                document.querySelectorAll('.label-pick-btn').forEach(b => {
+                    b.classList.remove('selected');
+                    b.style.background = 'rgba(255,255,255,0.1)';
+                    b.style.borderColor = '#444';
+                    b.style.color = '#fff';
+                });
+                this.classList.add('selected');
+                this.style.background = 'rgba(0,212,255,0.3)';
+                this.style.borderColor = '#00d4ff';
+                this.style.color = '#00d4ff';
+            });
+        });
+        
+        // 模拟保存
+        saveAnnotationBtn.addEventListener('click', function() {
+            alert('✅ 已保存 3 个标注到 logs/annotations_2026-03-11.json');
+            // 切回浏览模式
+            selectTool.click();
+        });
+        
+        // 编辑模式按钮
+        
+        // 标注项点击选中
+        document.querySelectorAll('.edit-anno-item').forEach(item => {
+            item.addEventListener('click', function() {
+                document.querySelectorAll('.edit-anno-item').forEach(i => {
+                    i.style.background = 'rgba(255,255,255,0.03)';
+                    i.style.borderColor = '#333';
+                });
+                this.style.background = 'rgba(0,212,255,0.1)';
+                this.style.borderColor = '#00d4ff';
+            });
+        });
+        
+        function generatePrompt() {
+            const nameInput = document.querySelector('input[placeholder="如: 狗"]');
+            const promptTextarea = document.querySelector('.label-form textarea');
+            
+            if (nameInput.value) {
+                promptTextarea.value = `请识别图片中的${nameInput.value}（${nameInput.value}），标注出其位置和边界框。返回 JSON 格式：{"class": "${nameInput.value}", "x_center": 0.5, "y_center": 0.5, "width": 0.2, "height": 0.3}`;
+                alert('✅ 已生成提示词！可根据需要修改');
+            } else {
+                alert('请先输入中文名称');
+            }
+        }
+    </script>
+</body>
+</html>

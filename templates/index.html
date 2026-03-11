@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YOLO 图片标注工具</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🔍 YOLO 图片标注工具</h1>
+            <p>基于 AI 的图片标注，生成 YOLO 格式训练数据</p>
+        </header>
+
+        <div class="main-content">
+            <div class="upload-section">
+                <div class="drop-zone" id="dropZone">
+                    <div class="drop-content">
+                        <span class="icon">📁</span>
+                        <p>拖拽图片到这里，或点击选择</p>
+                        <input type="file" id="fileInput" multiple accept="image/*" hidden>
+                    </div>
+                </div>
+                <div class="upload-progress" id="uploadProgress"></div>
+            </div>
+
+            <div class="workspace">
+                <div class="image-list">
+                    <h3>📋 图片列表</h3>
+                    <ul id="imageList"></ul>
+                </div>
+
+                <div class="annotation-area">
+                    <div class="canvas-container">
+                        <canvas id="imageCanvas"></canvas>
+                        <div class="canvas-overlay" id="canvasOverlay"></div>
+                    </div>
+                    
+                    <div class="annotation-panel">
+                        <div class="panel-header">
+                            <h3>标注结果</h3>
+                            <button class="btn-ai" id="aiAnnotateBtn" disabled>🤖 AI 自动标注</button>
+                        </div>
+                        <div class="annotation-list" id="annotationList"></div>
+                        <div class="panel-footer">
+                            <button class="btn-save" id="saveBtn" disabled>💾 保存</button>
+                            <button class="btn-export" id="exportBtn" disabled>📥 导出 YOLO</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="classes-panel">
+            <div class="panel-header">
+                <h4>🏷️ 标注标签</h4>
+                <button class="btn-add-label" id="addLabelBtn">+ 添加</button>
+            </div>
+            <div class="label-list" id="labelList"></div>
+            <p class="hint">选择要识别的标签，AI 将使用对应的提示词</p>
+        </div>
+
+        <div class="model-panel">
+            <h4>🤖 AI 模型</h4>
+            <div class="model-selector">
+                <select id="modelSelect">
+                    <option value="">加载中...</option>
+                </select>
+                <button class="btn-config" id="configBtn">⚙️ 配置</button>
+            </div>
+            <div class="model-info" id="modelInfo"></div>
+        </div>
+    </div>
+
+    <!-- 配置弹窗 -->
+    <div class="modal" id="configModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>模型配置</h3>
+                <span class="close" id="closeModal">&times;</span>
+            </div>
+            <div class="modal-body" id="configBody">
+                <!-- 动态生成配置表单 -->
+            </div>
+            <div class="modal-footer">
+                <button class="btn-save-config" id="saveConfigBtn">保存配置</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/script.js"></script>
+</body>
+</html>

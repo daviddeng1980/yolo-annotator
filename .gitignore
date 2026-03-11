@@ -1,0 +1,9 @@
+# 敏感文件
+config.json
+.env
+*.log
+uploads/
+annotations/
+yolo_export/
+__pycache__/
+*.pyc
