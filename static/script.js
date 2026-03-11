@@ -40,7 +40,7 @@ function init() {
 // 加载模型列表
 async function loadModels() {
     try {
-        const response = await fetch('/api/models');
+        const response = await fetch('/api/db/models');
         const data = await response.json();
         
         models = data.models || [];
@@ -55,7 +55,7 @@ async function loadModels() {
 // 加载标签列表
 async function loadLabels() {
     try {
-        const response = await fetch('/api/labels');
+        const response = await fetch('/api/db/labels');
         const data = await response.json();
         
         labels = data.labels || [];
@@ -132,7 +132,7 @@ function deleteLabel(labelId) {
 // 保存标签配置
 async function saveLabels() {
     try {
-        await fetch('/api/labels', {
+        await fetch('/api/db/labels', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({labels: labels})
@@ -181,7 +181,7 @@ function closeConfigModal() {
 // 渲染配置表单
 async function renderConfigForm() {
     try {
-        const response = await fetch('/api/models');
+        const response = await fetch('/api/db/models');
         const data = await response.json();
         
         configBody.innerHTML = '';
@@ -256,7 +256,7 @@ async function saveConfig() {
     }
     
     try {
-        const response = await fetch('/api/models', {
+        const response = await fetch('/api/db/models', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify(config)
@@ -315,13 +315,13 @@ async function handleFiles(files) {
         
         const data = await response.json();
         
-        if (data.files) {
-            uploadedFiles = data.files;
+        // 兼容不同的返回格式
+        const files = data.files || data.images || [];
+        
+        if (files.length > 0) {
+            uploadedFiles = [...uploadedFiles, ...files];
             renderImageList();
-            
-            if (data.files.length > 0) {
-                selectImage(data.files[0].filename);
-            }
+            selectImage(files[0].filename);
         }
     } catch (error) {
         console.error('Upload error:', error);
@@ -335,8 +335,11 @@ async function loadExistingFiles() {
         const response = await fetch('/list_uploads');
         const data = await response.json();
         
-        if (data.files && data.files.length > 0) {
-            uploadedFiles = data.files;
+        // 兼容不同的返回格式
+        const files = data.files || data.images || [];
+        
+        if (files.length > 0) {
+            uploadedFiles = files;
             renderImageList();
         }
     } catch (error) {

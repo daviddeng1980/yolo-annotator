@@ -7,7 +7,7 @@ import hashlib
 import base64
 import requests
 from datetime import datetime
-from flask import Flask, request, jsonify, send_from_directory
+from flask import Flask, request, jsonify, send_from_directory, g
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
 
@@ -582,14 +582,84 @@ def get_models():
     config = load_config()
     model = config.get('model', {})
     
-    models = [{
-        'id': model.get('provider', 'minimax'),
-        'name': f"MiniMax {model.get('model', 'abab6.5s-chat')}",
-        'api_key': '***' if model.get('api_key') else '',
-        'enabled': True
-    }]
+    # 支持多个模型
+    models = []
     
-    return jsonify({'models': models, 'default': models[0]['id']})
+    # MiniMax
+    models.append({
+        'id': 'minimax',
+        'name': 'MiniMax (abab6.5s)',
+        'provider': 'minimax',
+        'api_key': '***' if model.get('api_key') else '',
+        'base_url': 'https://api.minimax.chat/v1/text/chatcompletion_v2',
+        'model': 'abab6.5s-chat',
+        'enabled': True,
+        'has_key': bool(model.get('api_key'))
+    })
+    
+    # Kimi
+    models.append({
+        'id': 'kimi',
+        'name': 'Kimi VL',
+        'provider': 'moonshot',
+        'api_key': '',
+        'base_url': 'https://api.moonshot.cn/v1',
+        'model': 'kv-m32k',
+        'enabled': False,
+        'has_key': False
+    })
+    
+    # GPT-4o
+    models.append({
+        'id': 'gpt4o',
+        'name': 'GPT-4o',
+        'provider': 'openai',
+        'api_key': '',
+        'base_url': 'https://api.openai.com/v1',
+        'model': 'gpt-4o',
+        'enabled': False,
+        'has_key': False
+    })
+    
+    # Claude
+    models.append({
+        'id': 'claude',
+        'name': 'Claude 3.5',
+        'provider': 'anthropic',
+        'api_key': '',
+        'base_url': 'https://api.anthropic.com',
+        'model': 'claude-3-5-sonnet-20241022',
+        'enabled': False,
+        'has_key': False
+    })
+    
+    default_model = model.get('provider', 'minimax')
+    
+    return jsonify({'models': models, 'default': default_model})
+
+
+@app.route('/api/models', methods=['POST'])
+def save_models():
+    """保存模型配置"""
+    data = request.json
+    models = data.get('models', [])
+    default_model = data.get('default', 'minimax')
+    
+    config = load_config()
+    
+    # 找到默认模型配置并保存
+    for m in models:
+        if m.get('id') == default_model and m.get('enabled'):
+            config['model'] = {
+                'api_key': m.get('api_key', ''),
+                'provider': m.get('provider', 'minimax'),
+                'model': m.get('model', 'abab6.5s-chat'),
+                'base_url': m.get('base_url', 'https://api.minimax.chat/v1/text/chatcompletion_v2')
+            }
+            break
+    
+    save_config(config)
+    return jsonify({'success': True})
 
 
 @app.route('/api/config', methods=['GET'])
@@ -615,9 +685,11 @@ def test_model():
     """测试模型连接"""
     data = request.json
     api_key = data.get('api_key', '')
+    model_name = data.get('model', 'abab6.5s-chat')
+    base_url = data.get('base_url', 'https://api.minimax.chat/v1/text/chatcompletion_v2')
     
     if not api_key:
-        return jsonify({'error': 'No API Key'}), 400
+        return jsonify({'success': True, 'message': 'API Key 为空，跳过测试'})
     
     # 测试调用
     url = "https://api.minimax.chat/v1/text/chatcompletion_v2"
@@ -659,6 +731,266 @@ def get_logs():
 
 # ========== 启动 ==========
 
+# ========== 数据库 ==========
+
+import sqlite3
+from contextlib import contextmanager
+from flask import g
+
+DB_FILE = 'yolo_annotator.db'
+
+def init_db():
+    """初始化数据库"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    
+    # 图片表
+    c.execute('''CREATE TABLE IF NOT EXISTS images (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        filename TEXT UNIQUE NOT NULL,
+        filepath TEXT NOT NULL,
+        has_annotation INTEGER DEFAULT 0,
+        annotation_count INTEGER DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )''')
+    
+    # 标注表
+    c.execute('''CREATE TABLE IF NOT EXISTS annotations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        image_id INTEGER NOT NULL,
+        label TEXT NOT NULL,
+        label_cn TEXT,
+        x_center REAL NOT NULL,
+        y_center REAL NOT NULL,
+        width REAL NOT NULL,
+        height REAL NOT NULL,
+        is_auto INTEGER DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (image_id) REFERENCES images (id)
+    )''')
+    
+    # 标签组表
+    c.execute('''CREATE TABLE IF NOT EXISTS label_groups (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        icon TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )''')
+    
+    # 标签表
+    c.execute('''CREATE TABLE IF NOT EXISTS labels (
+        id TEXT PRIMARY KEY,
+        group_id TEXT,
+        name_cn TEXT NOT NULL,
+        name_en TEXT,
+        class_id INTEGER,
+        description TEXT,
+        prompt TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (group_id) REFERENCES label_groups (id)
+    )''')
+    
+    # 模型配置表
+    c.execute('''CREATE TABLE IF NOT EXISTS models (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        provider TEXT,
+        api_key TEXT,
+        base_url TEXT,
+        model TEXT,
+        enabled INTEGER DEFAULT 0,
+        is_default INTEGER DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )''')
+    
+    # 操作日志表
+    c.execute('''CREATE TABLE IF NOT EXISTS logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        action TEXT NOT NULL,
+        filename TEXT,
+        detail TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )''')
+    
+    conn.commit()
+    conn.close()
+
+@contextmanager
+def get_db():
+    """获取数据库连接"""
+    conn = sqlite3.connect(DB_FILE)
+    conn.row_factory = sqlite3.Row
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+# 初始化数据库
+init_db()
+
+# ========== 数据库 API ==========
+
+@app.route('/api/db/images', methods=['GET'])
+def db_get_images():
+    """获取数据库中的图片列表"""
+    with get_db() as conn:
+        c = conn.cursor()
+        c.execute('SELECT * FROM images ORDER BY created_at DESC')
+        rows = c.fetchall()
+        images = []
+        for row in rows:
+            images.append({
+                'id': row['id'],
+                'filename': row['filename'],
+                'url': f'/uploads/{row["filename"]}',
+                'has_annotation': bool(row['has_annotation']),
+                'annotation_count': row['annotation_count']
+            })
+    return jsonify({'images': images, 'total': len(images)})
+
+
+@app.route('/api/db/annotations/<int:image_id>', methods=['GET'])
+def db_get_annotations(image_id):
+    """获取图片的标注"""
+    with get_db() as conn:
+        c = conn.cursor()
+        c.execute('SELECT * FROM annotations WHERE image_id = ?', (image_id,))
+        rows = c.fetchall()
+        annotations = []
+        for row in rows:
+            annotations.append({
+                'id': row['id'],
+                'label': row['label'],
+                'label_cn': row['label_cn'],
+                'x_center': row['x_center'],
+                'y_center': row['y_center'],
+                'width': row['width'],
+                'height': row['height'],
+                'is_auto': bool(row['is_auto'])
+            })
+    return jsonify({'annotations': annotations})
+
+
+@app.route('/api/db/annotations', methods=['POST'])
+def db_save_annotation():
+    """保存标注到数据库"""
+    data = request.json
+    image_id = data.get('image_id')
+    annotations = data.get('annotations', [])
+    
+    with get_db() as conn:
+        c = conn.cursor()
+        
+        # 删除旧标注
+        c.execute('DELETE FROM annotations WHERE image_id = ?', (image_id,))
+        
+        # 添加新标注
+        for ann in annotations:
+            c.execute('''INSERT INTO annotations 
+                (image_id, label, label_cn, x_center, y_center, width, height, is_auto)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
+                (image_id, ann.get('label', ''), ann.get('label_cn', ''),
+                 ann.get('x_center', 0), ann.get('y_center', 0),
+                 ann.get('width', 0), ann.get('height', 0), ann.get('is_auto', 0)))
+        
+        # 更新图片状态
+        c.execute('UPDATE images SET has_annotation = ?, annotation_count = ? WHERE id = ?',
+                  (1 if annotations else 0, len(annotations), image_id))
+        
+        conn.commit()
+    
+    return jsonify({'success': True})
+
+
+@app.route('/api/db/labels', methods=['GET'])
+def db_get_labels():
+    """获取标签配置"""
+    with get_db() as conn:
+        c = conn.cursor()
+        c.execute('SELECT * FROM label_groups')
+        groups = [dict(row) for row in c.fetchall()]
+        c.execute('SELECT * FROM labels')
+        items = [dict(row) for row in c.fetchall()]
+    return jsonify({'groups': groups, 'items': items})
+
+
+@app.route('/api/db/labels', methods=['POST'])
+def db_save_labels():
+    """保存标签配置"""
+    data = request.json
+    groups = data.get('groups', [])
+    items = data.get('items', [])
+    
+    with get_db() as conn:
+        c = conn.cursor()
+        c.execute('DELETE FROM label_groups')
+        for g in groups:
+            c.execute('INSERT INTO label_groups (id, name, icon) VALUES (?, ?, ?)',
+                     (g.get('id', ''), g.get('name', ''), g.get('icon', '')))
+        
+        c.execute('DELETE FROM labels')
+        for item in items:
+            c.execute('''INSERT INTO labels (id, group_id, name_cn, name_en, class_id, description, prompt)
+                VALUES (?, ?, ?, ?, ?, ?, ?)''',
+                (item.get('id', ''), item.get('group_id', ''), item.get('name_cn', ''),
+                 item.get('name_en', ''), item.get('class_id', 0), item.get('description', ''),
+                 item.get('prompt', '')))
+        conn.commit()
+    
+    return jsonify({'success': True})
+
+
+@app.route('/api/db/models', methods=['GET'])
+def db_get_models():
+    """获取模型配置"""
+    with get_db() as conn:
+        c = conn.cursor()
+        c.execute('SELECT * FROM models')
+        rows = c.fetchall()
+        models = []
+        default = 'minimax'
+        for row in rows:
+            model = {
+                'id': row['id'], 'name': row['name'], 'provider': row['provider'],
+                'api_key': '***' if row['api_key'] else '',
+                'base_url': row['base_url'], 'model': row['model'],
+                'enabled': bool(row['enabled']), 'has_key': bool(row['api_key'])
+            }
+            models.append(model)
+            if row['is_default']: default = row['id']
+        
+        if not models:
+            models = [{'id': 'minimax', 'name': 'MiniMax (abab6.5s)', 'provider': 'minimax',
+                      'api_key': '', 'base_url': 'https://api.minimax.chat/v1/text/chatcompletion_v2',
+                      'model': 'abab6.5s-chat', 'enabled': True, 'has_key': False}]
+            default = 'minimax'
+    
+    return jsonify({'models': models, 'default': default})
+
+
+@app.route('/api/db/models', methods=['POST'])
+def db_save_models():
+    """保存模型配置"""
+    data = request.json
+    models = data.get('models', [])
+    default_model = data.get('default', 'minimax')
+    
+    with get_db() as conn:
+        c = conn.cursor()
+        c.execute('DELETE FROM models')
+        for m in models:
+            c.execute('''INSERT INTO models (id, name, provider, api_key, base_url, model, enabled, is_default)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
+                (m.get('id', ''), m.get('name', ''), m.get('provider', ''),
+                 m.get('api_key', ''), m.get('base_url', ''), m.get('model', ''),
+                 1 if m.get('enabled') else 0, 1 if m.get('id') == default_model else 0))
+        conn.commit()
+    
+    return jsonify({'success': True})
+
+
+# ========== 启动 ==========
+
 if __name__ == '__main__':
     print(f"""
 🚀 YOLO 图片标注工具
@@ -666,6 +998,7 @@ if __name__ == '__main__':
    标注目录: {ANNOTATION_DIR}
    导出目录: {YOLO_EXPORT_DIR}
    日志目录: {LOG_DIR}
+   数据库: {DB_FILE}
    
    访问: http://localhost:5000
 """)
