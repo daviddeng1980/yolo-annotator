@@ -1,0 +1,39 @@
+version: '3.8'
+
+services:
+  # Flask 应用
+  app:
+    build: .
+    container_name: yolo-annotator
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./uploads:/app/uploads
+      - ./annotations:/app/annotations
+      - ./yolo_export:/app/yolo_export
+      - ./logs:/app/logs
+      - ./config.json:/app/config.json:ro
+    environment:
+      - FLASK_ENV=production
+    restart: unless-stopped
+    networks:
+      - yolo-network
+
+  # Nginx 反向代理
+  nginx:
+    image: nginx:alpine
+    container_name: yolo-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - app
+    restart: unless-stopped
+    networks:
+      - yolo-network
+
+networks:
+  yolo-network:
+    driver: bridge
