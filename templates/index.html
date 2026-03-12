@@ -3,92 +3,769 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>YOLO 图片标注工具</title>
+    <title>YOLO 标注系统</title>
     <link rel="stylesheet" href="/static/style.css">
+    <style>
+        :root { --header-bg: #24292f; --btn-primary: #2da44e; --btn-primary-hover: #2c974b; --btn-secondary: #f6f8fa; --border-color: #d0d7de; --text-primary: #24292f; --text-secondary: #57606a; --bg-body: #ffffff; --bg-code: #f6f8fa; --link-color: #0969da; --danger: #cf222e; --warning: #bf8700; }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; background: var(--bg-body); color: var(--text-primary); }
+        
+        .header { background: var(--header-bg); padding: 0 16px; height: 56px; display: flex; align-items: center; position: fixed; top: 0; left: 0; right: 0; z-index: 100; }
+        .header-left { display: flex; align-items: center; gap: 24px; }
+        .logo { color: #fff; font-size: 18px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+        .logo-icon { width: 28px; height: 28px; background: #fff; border-radius: 4px; display: flex; align-items: center; justify-content: center; }
+        .nav-menu { display: flex; gap: 8px; }
+        .nav-item { color: rgba(255,255,255,0.8); padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+        .nav-item:hover, .nav-item.active { color: #fff; background: rgba(255,255,255,0.15); }
+        
+        .main-container { margin-top: 56px; min-height: calc(100vh - 56px); display: flex; }
+        .view { display: none; }
+        .view.active { display: block; width: 100%; }
+        
+        .sidebar { width: 280px; border-right: 1px solid var(--border-color); background: var(--bg-code); position: fixed; left: 0; top: 56px; bottom: 0; display: flex; flex-direction: column; }
+        .sidebar-header { padding: 16px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; }
+        .sidebar-title { font-size: 14px; font-weight: 600; }
+        .sidebar-content { flex: 1; overflow-y: auto; padding: 8px; }
+        
+        .image-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+        .image-item { position: relative; aspect-ratio: 1; border-radius: 6px; overflow: hidden; cursor: pointer; border: 2px solid var(--border-color); }
+        .image-item:hover { border-color: var(--link-color); }
+        .image-item.selected { border-color: var(--btn-primary); background: rgba(45,164,78,0.1); }
+        .image-item.annotated { border-color: var(--btn-primary); }
+        .image-item.annotated::after { content: '✓'; position: absolute; top: 4px; right: 4px; background: var(--btn-primary); color: #fff; font-size: 10px; padding: 2px 4px; border-radius: 3px; }
+        .image-item img { width: 100%; height: 100%; object-fit: cover; }
+        
+        .workspace-main { margin-left: 280px; flex: 1; display: flex; flex-direction: column; min-height: calc(100vh - 56px); }
+        .workspace-toolbar { padding: 12px 16px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; background: var(--bg-body); }
+        
+        .btn { padding: 5px 12px; font-size: 14px; border-radius: 6px; border: 1px solid rgba(27,31,36,0.15); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+        .btn-primary { background: var(--btn-primary); color: #fff; }
+        .btn-primary:hover { background: var(--btn-primary-hover); }
+        .btn-secondary { background: var(--btn-secondary); color: var(--text-primary); }
+        .btn-danger { background: var(--danger); color: #fff; }
+        
+        .canvas-area { flex: 1; display: flex; align-items: center; justify-content: center; background: var(--bg-code); position: relative; overflow: auto; padding: 20px; }
+        .canvas-container { position: relative; box-shadow: 0 2px 8px rgba(0,0,0,0.15); background: #fff; display: none; }
+        .canvas-container.active { display: block; }
+        .canvas-container img { display: block; max-width: 100%; max-height: calc(100vh - 280px); user-select: none; }
+        
+        .annotation-box { position: absolute; border: 2px solid var(--btn-primary); background: rgba(45,164,78,0.1); cursor: move; }
+        .annotation-label { position: absolute; top: -20px; left: 0; background: var(--btn-primary); color: #fff; font-size: 11px; padding: 2px 6px; border-radius: 3px; white-space: nowrap; }
+        
+        .right-panel { width: 360px; border-left: 1px solid var(--border-color); background: var(--bg-body); display: flex; flex-direction: column; height: calc(100vh - 56px); position: fixed; right: 0; top: 56px; }
+        .panel-section { border-bottom: 1px solid var(--border-color); }
+        .panel-header { padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
+        .panel-header h3 { font-size: 14px; font-weight: 600; }
+        .panel-toggle { font-size: 12px; color: var(--text-secondary); }
+        .panel-content { padding: 0 16px 16px; }
+        
+        .label-group { margin-bottom: 12px; }
+        .label-group-name { font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; }
+        .label-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+        .label-tag { padding: 4px 8px; background: var(--bg-code); border: 1px solid var(--border-color); border-radius: 4px; font-size: 12px; cursor: pointer; }
+        .label-tag.selected { background: var(--btn-primary); color: #fff; border-color: var(--btn-primary); }
+        
+        .ai-step { margin-bottom: 16px; }
+        .ai-step-title { font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 8px; }
+        .ai-images-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+        .ai-image-chip { padding: 4px 8px; background: var(--bg-code); border-radius: 4px; font-size: 11px; }
+        
+        .progress-bar { height: 8px; background: var(--bg-code); border-radius: 4px; overflow: hidden; }
+        .progress-fill { height: 100%; background: var(--btn-primary); transition: width 0.3s; }
+        
+        .empty-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--text-secondary); padding: 40px; text-align: center; min-height: calc(100vh - 120px); }
+        .empty-state-icon { font-size: 64px; margin-bottom: 16px; opacity: 0.5; }
+        
+        .modal { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); z-index: 200; align-items: center; justify-content: center; }
+        .modal.show { display: flex; }
+        .modal-content { background: var(--bg-body); border-radius: 8px; width: 90%; max-width: 500px; max-height: 80vh; overflow: hidden; display: flex; flex-direction: column; }
+        .modal-header { padding: 16px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; }
+        .modal-header h3 { font-size: 16px; font-weight: 600; }
+        .modal-close { background: none; border: none; font-size: 24px; cursor: pointer; color: var(--text-secondary); }
+        .modal-body { padding: 16px; overflow-y: auto; flex: 1; }
+        .modal-footer { padding: 16px; border-top: 1px solid var(--border-color); display: flex; justify-content: flex-end; gap: 8px; }
+        
+        .form-group { margin-bottom: 12px; }
+        .form-group label { display: block; margin-bottom: 4px; font-size: 13px; font-weight: 500; }
+        .form-group input, .form-group select { width: 100%; padding: 8px; font-size: 14px; border: 1px solid var(--border-color); border-radius: 6px; }
+        
+        .toast { position: fixed; bottom: 20px; right: 20px; padding: 12px 20px; background: var(--text-primary); color: #fff; border-radius: 6px; font-size: 14px; z-index: 300; transform: translateY(100px); opacity: 0; transition: all 0.3s; }
+        .toast.show { transform: translateY(0); opacity: 1; }
+        .toast.success { background: var(--btn-primary); }
+        .toast.error { background: var(--danger); }
+        
+        .status-bar { padding: 8px 16px; background: var(--bg-code); border-top: 1px solid var(--border-color); font-size: 12px; color: var(--text-secondary); display: flex; justify-content: space-between; }
+        
+        #view-home .empty-state { min-height: calc(100vh - 56px); }
+        .workspace { display: none; height: calc(100vh - 56px); }
+        .workspace.active { display: flex; }
+    </style>
 </head>
 <body>
-    <div class="container">
-        <header>
-            <h1>🔍 YOLO 图片标注工具</h1>
-            <p>基于 AI 的图片标注，生成 YOLO 格式训练数据</p>
-        </header>
-
-        <div class="main-content">
-            <div class="upload-section">
-                <div class="drop-zone" id="dropZone">
-                    <div class="drop-content">
-                        <span class="icon">📁</span>
-                        <p>拖拽图片到这里，或点击选择</p>
-                        <input type="file" id="fileInput" multiple accept="image/*" hidden>
-                    </div>
-                </div>
-                <div class="upload-progress" id="uploadProgress"></div>
+    <header class="header">
+        <div class="header-left">
+            <div class="logo" onclick="showHome()">
+                <div class="logo-icon">Y</div>
+                <span>YOLO标注系统</span>
             </div>
+            <nav class="nav-menu">
+                <a class="nav-item active" data-view="home" onclick="showHome()">🏠 首页</a>
+                <a class="nav-item" data-view="create-task" onclick="showCreateTask()">➕ 创建任务</a>
+                <a class="nav-item" data-view="open-task" onclick="showOpenTask()">📂 打开任务</a>
+                <a class="nav-item" data-view="config" onclick="showConfig()">⚙️ 系统配置</a>
+            </nav>
+        </div>
+    </header>
 
-            <div class="workspace">
-                <div class="image-list">
-                    <h3>📋 图片列表</h3>
-                    <ul id="imageList"></ul>
-                </div>
-
-                <div class="annotation-area">
-                    <div class="canvas-container">
-                        <canvas id="imageCanvas"></canvas>
-                        <div class="canvas-overlay" id="canvasOverlay"></div>
-                    </div>
-                    
-                    <div class="annotation-panel">
-                        <div class="panel-header">
-                            <h3>标注结果</h3>
-                            <button class="btn-ai" id="aiAnnotateBtn" disabled>🤖 AI 自动标注</button>
-                        </div>
-                        <div class="annotation-list" id="annotationList"></div>
-                        <div class="panel-footer">
-                            <button class="btn-save" id="saveBtn" disabled>💾 保存</button>
-                            <button class="btn-export" id="exportBtn" disabled>📥 导出 YOLO</button>
-                        </div>
-                    </div>
+    <div class="main-container">
+        <div id="view-home" class="view active">
+            <div class="empty-state">
+                <div class="empty-state-icon">📋</div>
+                <h2>欢迎使用 YOLO 标注系统</h2>
+                <p>支持手工标注和AI智能标注</p>
+                <div style="display: flex; gap: 12px; margin-top: 20px;">
+                    <button class="btn btn-primary" onclick="showCreateTask()">➕ 创建任务</button>
+                    <button class="btn btn-secondary" onclick="showOpenTask()">📂 打开任务</button>
                 </div>
             </div>
         </div>
 
-        <div class="classes-panel">
-            <div class="panel-header">
-                <h4>🏷️ 标注标签</h4>
-                <button class="btn-add-label" id="addLabelBtn">+ 添加</button>
+
+        <!-- 创建任务 -->
+        <div id="view-create-task" class="view">
+            <div class="empty-state">
+                <div class="empty-state-icon">+</div>
+                <h2>Create New Task</h2>
+                <p>Create a new annotation project</p>
+                <div style="width: 100%; max-width: 400px;">
+                    <div class="form-group">
+                        <label>Task Name *</label>
+                        <input type="text" id="newTaskName" placeholder="e.g., Car Detection Dataset">
+                    </div>
+                    <div class="form-group">
+                        <label>Description (Optional)</label>
+                        <textarea id="newTaskDesc" placeholder="Describe the task purpose..."></textarea>
+                    </div>
+                    <button class="btn btn-primary" onclick="createTask()">Create Task</button>
+                </div>
             </div>
-            <div class="label-list" id="labelList"></div>
-            <p class="hint">选择要识别的标签，AI 将使用对应的提示词</p>
         </div>
 
-        <div class="model-panel">
-            <h4>🤖 AI 模型</h4>
-            <div class="model-selector">
-                <select id="modelSelect">
-                    <option value="">加载中...</option>
-                </select>
-                <button class="btn-config" id="configBtn">⚙️ 配置</button>
+        <!-- Open Task -->
+        <div id="view-open-task" class="view">
+            <div class="empty-state">
+                <div class="empty-state-icon">F</div>
+                <h2>Select Task to Open</h2>
+                <div id="taskListContainer" style="width: 100%; max-width: 500px; margin-top: 20px;">
+                    <p>Loading...</p>
+                </div>
             </div>
-            <div class="model-info" id="modelInfo"></div>
+        </div>
+
+        <!-- 系统配置 -->
+        <div id="view-config" class="view">
+            <div style="max-width: 700px; margin: 40px auto; padding: 20px;">
+                <h2 style="margin-bottom: 24px;">⚙️ 系统配置</h2>
+                
+                <!-- 版本管理 -->
+                <div style="margin-bottom: 24px; padding: 16px; background: var(--bg-code); border-radius: 8px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                        <h4>📋 配置版本管理</h4>
+                        <button class="btn btn-secondary" onclick="saveConfigVersion()">💾 保存当前版本</button>
+                    </div>
+                    <select id="configVersionSelect" onchange="loadConfigVersion(this.value)" style="width: 100%; padding: 8px; border: 1px solid var(--border-color); border-radius: 6px;">
+                        <option value="">当前配置</option>
+                    </select>
+                </div>
+                
+                <div class="config-section">
+                    <h4>🤖 AI 模型配置</h4>
+                    <div class="form-group">
+                        <label>API Key</label>
+                        <input type="password" id="configApiKey" placeholder="输入 API Key">
+                    </div>
+                    <div class="form-group">
+                        <label>模型</label>
+                        <select id="configModel">
+                            <option value="abab6.5s-chat">MiniMax (abab6.5s-chat)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>API 地址</label>
+                        <input type="text" id="configBaseUrl" value="https://api.minimax.chat/v1/text/chatcompletion_v2">
+                    </div>
+                </div>
+                
+                <div class="config-section">
+                    <h4>📁 路径配置</h4>
+                    <div class="form-group">
+                        <label>上传目录</label>
+                        <input type="text" id="configUploads" value="uploads">
+                    </div>
+                    <div class="form-group">
+                        <label>标注目录</label>
+                        <input type="text" id="configAnnotations" value="annotations">
+                    </div>
+                    <div class="form-group">
+                        <label>导出目录</label>
+                        <input type="text" id="configYoloExport" value="yolo_export">
+                    </div>
+                </div>
+                
+                <div class="config-section">
+                    <h4>🏷️ 标签配置</h4>
+                    <div id="configLabelGroups"></div>
+                    <button class="btn btn-secondary" onclick="addNewLabel()">+ 添加标签</button>
+                </div>
+                
+                <div style="margin-top: 24px;">
+                    <button class="btn btn-primary" onclick="saveConfig()">保存配置</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="view-workspace" class="view">
+            <div class="workspace active">
+                <div class="sidebar">
+                    <div class="sidebar-header">
+                        <span class="sidebar-title">📷 图片列表 <span id="imageCount">(0)</span></span>
+                        <button class="btn btn-secondary" style="padding: 4px 8px; font-size: 12px;" onclick="showUploadModal()">+ 上传</button>
+                    </div>
+                    <div class="sidebar-content">
+                        <div class="image-grid" id="imageGrid"><p style="grid-column: 1/-1; text-align: center; color: var(--text-secondary); padding: 20px;">暂无图片</p></div>
+                    </div>
+                </div>
+
+                <div class="workspace-main">
+                    <div class="workspace-toolbar">
+                        <div class="toolbar-left">
+                            <span id="currentImageName">未选择图片</span>
+                            <span id="selectedCount" style="color: var(--text-secondary); font-size: 12px; margin-left: 12px;"></span>
+                        </div>
+                        <div class="toolbar-right">
+                            <button class="btn btn-danger" onclick="clearAnnotations()">🗑️ 清除标注</button>
+                        </div>
+                    </div>
+                    <div class="canvas-area">
+                        <div class="empty-state" id="canvasEmpty">
+                            <div class="empty-state-icon">🖼️</div>
+                            <h2>选择一张图片开始标注</h2>
+                        </div>
+                        <div class="canvas-container" id="canvasContainer">
+                            <img id="canvasImage" src="" alt="" onload="onImageLoad()">
+                            <div id="annotationLayer"></div>
+                        </div>
+                    </div>
+                    <div class="status-bar">
+                        <span id="statusInfo">就绪</span>
+                    </div>
+                </div>
+
+                <div class="right-panel">
+                    <div class="panel-section">
+                        <div class="panel-header" onclick="togglePanel('labels')">
+                            <h3>🏷️ 标签选择</h3>
+                            <span class="panel-toggle">▼</span>
+                        </div>
+                        <div class="panel-content show" id="panel-labels">
+                            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px;">点击选择标签，然后在图片上绘制框</p>
+                            <div id="labelGroupsContainer"></div>
+                        </div>
+                    </div>
+
+                    <div class="panel-section">
+                        <div class="panel-header" onclick="togglePanel('ai')">
+                            <h3>🤖 AI 标注</h3>
+                            <span class="panel-toggle">▼</span>
+                        </div>
+                        <div class="panel-content show" id="panel-ai">
+                            <div class="ai-step">
+                                <div class="ai-step-title">第一步：选择图片</div>
+                                <div class="ai-images-list" id="aiSelectedImages"><span style="color: var(--text-secondary); font-size: 12px;">在左侧选择要标注的图片</span></div>
+                                <div style="font-size: 12px; color: var(--text-secondary);">已选择 <span id="aiImageCount">0</span> 张图片</div>
+                            </div>
+                            <div class="ai-step">
+                                <div class="ai-step-title">第二步：选择AI模型</div>
+                                <select id="aiModelSelect" style="width: 100%; padding: 8px; border: 1px solid var(--border-color); border-radius: 6px;">
+                                    <option value="minimax">MiniMax (abab6.5s-chat)</option>
+                                </select>
+                            </div>
+                            <div class="ai-step">
+                                <div class="ai-step-title">第三步：选择标签</div>
+                                <div id="aiLabelSelect"></div>
+                            </div>
+                            <div class="ai-step">
+                                <button class="btn btn-primary" style="width: 100%;" onclick="startAIAnnotate()" id="aiStartBtn">▶ 开始AI标注</button>
+                            </div>
+                            <div id="aiProgress" style="display: none;">
+                                <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width: 0%"></div></div>
+                                <div style="font-size: 12px; text-align: center;" id="progressText">0%</div>
+                            </div>
+                            <div id="aiResult" style="display: none; padding: 12px; background: var(--bg-code); border-radius: 6px; margin-top: 12px;">
+                                <div style="color: var(--btn-primary); font-weight: 600;">✓ 识别完成!</div>
+                                <div style="font-size: 12px; color: var(--text-secondary);" id="aiResultText"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="panel-section" style="flex: 1;">
+                        <div class="panel-header" onclick="togglePanel('results')">
+                            <h3>📋 标注结果</h3>
+                            <span class="panel-toggle">▼</span>
+                        </div>
+                        <div class="panel-content show" id="panel-results">
+                            <div id="annotationList"><p style="color: var(--text-secondary); font-size: 12px;">暂无标注</p></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 
-    <!-- 配置弹窗 -->
-    <div class="modal" id="configModal">
+    <div class="modal" id="uploadModal">
         <div class="modal-content">
-            <div class="modal-header">
-                <h3>模型配置</h3>
-                <span class="close" id="closeModal">&times;</span>
-            </div>
-            <div class="modal-body" id="configBody">
-                <!-- 动态生成配置表单 -->
+            <div class="modal-header"><h3>上传图片</h3><button class="modal-close" onclick="closeUploadModal()">&times;</button></div>
+            <div class="modal-body">
+                <div style="border: 2px dashed var(--border-color); border-radius: 8px; padding: 40px; text-align: center; cursor: pointer;" onclick="document.getElementById('fileInput').click()">
+                    <div style="font-size: 48px; margin-bottom: 12px;">📁</div>
+                    <p>点击选择图片或拖拽到这里</p>
+                </div>
+                <input type="file" id="fileInput" multiple accept="image/*" hidden onchange="handleFiles(this.files)">
+                <div id="uploadPreview" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 16px;"></div>
             </div>
             <div class="modal-footer">
-                <button class="btn-save-config" id="saveConfigBtn">保存配置</button>
+                <button class="btn btn-secondary" onclick="closeUploadModal()">取消</button>
+                <button class="btn btn-primary" onclick="confirmUpload()" id="uploadBtn" disabled>上传 (<span id="uploadCount">0</span>)</button>
             </div>
         </div>
     </div>
 
-    <script src="/static/script.js"></script>
+    <div class="toast" id="toast"></div>
+
+    <script>
+        let currentImage = null;
+        let selectedImages = new Set();
+        let allImages = [];
+        let labels = [];
+        let labelGroups = [];
+        let annotations = [];
+        let selectedLabel = null;
+        let isDrawing = false;
+        let startX, startY;
+        
+        document.addEventListener('DOMContentLoaded', function() { loadLabels(); loadImages(); });
+        
+        function showView(viewName) { document.querySelectorAll(".view").forEach(v => v.classList.remove("active")); document.getElementById("view-" + viewName).classList.add("active"); }
+        
+        function showHome() { document.querySelectorAll('.view').forEach(v => v.classList.remove('active')); document.getElementById('view-home').classList.add('active'); }
+        
+        function showCreateTask() { 
+            document.querySelectorAll('.view').forEach(v => v.classList.remove('active')); 
+            document.getElementById('view-create-task').classList.add('active'); 
+        }
+        
+        function showOpenTask() { 
+            loadTaskList();
+            document.querySelectorAll('.view').forEach(v => v.classList.remove('active')); 
+            document.getElementById('view-open-task').classList.add('active'); 
+        }
+        
+        // Load task list
+        async function loadTaskList() {
+            try {
+                const res = await fetch('/api/tasks');
+                const data = await res.json();
+                const container = document.getElementById('taskListContainer');
+                if (!data.tasks || data.tasks.length === 0) {
+                    container.innerHTML = '<p style="text-align:center;color:var(--text-secondary);">No tasks yet. Create one first.</p>';
+                    return;
+                }
+                container.innerHTML = data.tasks.map(task => 
+                    '<div class="task-item" onclick="openTask('' + task.name + '')" style="padding:12px;background:var(--bg-code);border:1px solid var(--border-color);border-radius:6px;cursor:pointer;margin-bottom:8px;">' +
+                    '<div style="font-weight:600;">' + task.name + '</div>' +
+                    '<div style="font-size:12px;color:var(--text-secondary);">' + (task.description||'') + '</div></div>'
+                ).join('');
+            } catch(e) { console.error(e); }
+        }
+        
+        // Create task
+        async function createTask() {
+            const name = document.getElementById('newTaskName').value.trim();
+            const desc = document.getElementById('newTaskDesc').value.trim();
+            if (!name) { showToast('Please enter task name', 'error'); return; }
+            try {
+                const res = await fetch('/api/tasks', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({name: name, description: desc})
+                });
+                const data = await res.json();
+                if (data.success) {
+                    showToast('Task created: ' + name, 'success');
+                    document.getElementById('newTaskName').value = '';
+                    document.getElementById('newTaskDesc').value = '';
+                    // Open the task in workspace
+                    openTask(name);
+                } else {
+                    showToast(data.error || 'Failed to create task', 'error');
+                }
+            } catch(e) { showToast('Error: ' + e.message, 'error'); }
+        }
+        
+        // Open task and go to workspace
+        async function openTask(taskName) {
+            try {
+                const res = await fetch('/api/tasks/' + taskName);
+                if (!res.ok) throw new Error('Task not found');
+                currentTask = await res.json();
+                document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+                document.getElementById('view-workspace').classList.add('active');
+                loadLabels();
+                loadImages();
+            } catch(e) { showToast('Error opening task: ' + e.message, 'error'); }
+        }
+
+        
+        function showConfig() { 
+            loadConfig(); 
+            loadConfigVersions();
+            showView('config'); 
+        }
+        
+        // 系统配置
+        async function loadConfig() {
+            try {
+                const res = await fetch('/api/config');
+                const config = await res.json();
+                if (config.model) {
+                    document.getElementById('configApiKey').value = config.model.api_key || '';
+                    document.getElementById('configModel').value = config.model.model || 'abab6.5s-chat';
+                    document.getElementById('configBaseUrl').value = config.model.base_url || 'https://api.minimax.chat/v1/text/chatcompletion_v2';
+                }
+                if (config.paths) {
+                    document.getElementById('configUploads').value = config.paths.uploads || 'uploads';
+                    document.getElementById('configAnnotations').value = config.paths.annotations || 'annotations';
+                    document.getElementById('configYoloExport').value = config.paths.yolo_export || 'yolo_export';
+                }
+                // 渲染标签配置
+                renderConfigLabels();
+            } catch (e) { console.error(e); }
+        }
+        
+        function renderConfigLabels() {
+            const container = document.getElementById('configLabelGroups');
+            container.innerHTML = labelGroups.map(group => {
+                const groupLabels = labels.filter(l => l.group_id === group.id);
+                return '<div style="margin-bottom: 12px;"><div style="font-size:12px;font-weight:600;color:var(--text-secondary);margin-bottom:6px;">' + (group.icon||'📦') + ' ' + group.name + '</div><div style="display:flex;flex-wrap:wrap;gap:6px;">' + groupLabels.map(l => '<span class="label-tag">' + l.name_cn + ' (class:' + l.class_id + ')</span>').join('') + '</div></div>';
+            }).join('');
+        }
+        
+        async function saveConfig() {
+            const config = {
+                model: {
+                    api_key: document.getElementById('configApiKey').value,
+                    model: document.getElementById('configModel').value,
+                    base_url: document.getElementById('configBaseUrl').value
+                },
+                paths: {
+                    uploads: document.getElementById('configUploads').value,
+                    annotations: document.getElementById('configAnnotations').value,
+                    yolo_export: document.getElementById('configYoloExport').value
+                }
+            };
+            try {
+                const res = await fetch('/api/config', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(config) });
+                showToast('配置已保存', 'success');
+            } catch (e) { showToast('保存失败', 'error'); }
+        }
+        
+        // 配置版本管理
+        let configVersions = [];
+        
+        function loadConfigVersions() {
+            const saved = localStorage.getItem('yolo_config_versions');
+            configVersions = saved ? JSON.parse(saved) : [];
+            const select = document.getElementById('configVersionSelect');
+            select.innerHTML = '<option value="">当前配置</option>' + configVersions.map((v, i) => '<option value="' + i + '">' + v.name + ' (' + v.date + ')</option>').join('');
+        }
+        
+        function saveConfigVersion() {
+            const name = prompt('请输入配置版本名称:', '配置_' + new Date().toLocaleString());
+            if (!name) return;
+            const version = {
+                name: name,
+                date: new Date().toLocaleString(),
+                config: {
+                    model: {
+                        api_key: document.getElementById('configApiKey').value,
+                        model: document.getElementById('configModel').value,
+                        base_url: document.getElementById('configBaseUrl').value
+                    },
+                    paths: {
+                        uploads: document.getElementById('configUploads').value,
+                        annotations: document.getElementById('configAnnotations').value,
+                        yolo_export: document.getElementById('configYoloExport').value
+                    }
+                }
+            };
+            configVersions.push(version);
+            localStorage.setItem('yolo_config_versions', JSON.stringify(configVersions));
+            loadConfigVersions();
+            showToast('配置版本已保存: ' + name, 'success');
+        }
+        
+        function loadConfigVersion(index) {
+            if (index === '') return;
+            const v = configVersions[index];
+            if (v) {
+                document.getElementById('configApiKey').value = v.config.model.api_key || '';
+                document.getElementById('configModel').value = v.config.model.model || 'abab6.5s-chat';
+                document.getElementById('configBaseUrl').value = v.config.model.base_url || '';
+                document.getElementById('configUploads').value = v.config.paths.uploads || 'uploads';
+                document.getElementById('configAnnotations').value = v.config.paths.annotations || 'annotations';
+                document.getElementById('configYoloExport').value = v.config.paths.yolo_export || 'yolo_export';
+                showToast('已加载配置版本: ' + v.name, 'success');
+            }
+        }
+        
+        function addNewLabel() {
+            const name = prompt('请输入标签名称(中文):');
+            if (!name) return;
+            const classId = labels.length;
+            labels.push({id: 'label_' + Date.now(), group_id: 'default', name_cn: name, class_id: classId});
+            renderConfigLabels();
+            showToast('标签已添加: ' + name, 'success');
+        }
+        
+        function showWorkspace() { document.querySelectorAll('.view').forEach(v => v.classList.remove('active')); document.getElementById('view-workspace').classList.add('active'); loadLabels(); loadImages(); }
+        function togglePanel(panelId) { const content = document.getElementById('panel-' + panelId); const header = content.previousElementSibling; const toggle = header.querySelector('.panel-toggle'); content.classList.toggle('show'); toggle.textContent = content.classList.contains('show') ? '▼' : '▶'; }
+        
+        async function loadLabels() {
+            try {
+                const res = await fetch('/api/db/labels');
+                const data = await res.json();
+                labelGroups = data.groups || [];
+                labels = data.items || [];
+                if (!labelGroups.find(g => g.id === 'default')) labelGroups.unshift({id: 'default', name: '默认组', icon: '📦'});
+                renderLabelGroups();
+                renderAILabelSelect();
+            } catch (e) { console.error(e); }
+        }
+        
+        function renderLabelGroups() {
+            const container = document.getElementById('labelGroupsContainer');
+            container.innerHTML = labelGroups.map(group => {
+                const groupLabels = labels.filter(l => l.group_id === group.id);
+                return '<div class="label-group"><div class="label-group-name">' + (group.icon || '📦') + ' ' + group.name + '</div><div class="label-tags">' + groupLabels.map(l => '<span class="label-tag ' + (selectedLabel === l.id ? 'selected' : '') + '" onclick="selectLabel(\'' + l.id + '\')">' + l.name_cn + '</span>').join('') + '</div></div>';
+            }).join('');
+        }
+        
+        function selectLabel(labelId) { selectedLabel = labelId; renderLabelGroups(); showToast('已选择标签: ' + labels.find(l => l.id === labelId)?.name_cn, 'success'); }
+        
+        async function loadImages() {
+            try {
+                let url = '/api/images';
+                if (currentTask && currentTask.name) {
+                    url = '/api/tasks/' + currentTask.name + '/images';
+                }
+                const res = await fetch(url);
+                const data = await res.json();
+                allImages = data.images || [];
+                document.getElementById('imageCount').textContent = '(' + allImages.length + ')';
+                renderImageGrid();
+                updateAISelectedImages();
+            } catch (e) { console.error(e); }
+        }
+        
+        function renderImageGrid() {
+            const grid = document.getElementById('imageGrid');
+            if (allImages.length === 0) { grid.innerHTML = '<p style="grid-column: 1/-1; text-align: center; color: var(--text-secondary); padding: 20px;">暂无图片</p>'; return; }
+            grid.innerHTML = allImages.map((img, idx) => {
+                let cls = 'image-item';
+                if (selectedImages.has(img.filename)) cls += ' selected';
+                if (img.has_annotation) cls += ' annotated';
+                return '<div class="' + cls + '" onclick="toggleImageSelect(\'' + img.filename + '\')" ondblclick="loadImage(\'' + img.filename + '\')"><img src="' + img.url + '" alt="' + img.filename + '"></div>';
+            }).join('');
+        }
+        
+        function toggleImageSelect(filename) {
+            if (selectedImages.has(filename)) selectedImages.delete(filename);
+            else selectedImages.add(filename);
+            renderImageGrid();
+            updateAISelectedImages();
+        }
+        
+        function updateAISelectedImages() {
+            const container = document.getElementById('aiSelectedImages');
+            const count = document.getElementById('aiImageCount');
+            const images = Array.from(selectedImages);
+            count.textContent = images.length;
+            container.innerHTML = images.length === 0 ? '<span style="color: var(--text-secondary); font-size: 12px;">在左侧选择要标注的图片</span>' : images.map(f => '<span class="ai-image-chip">' + f + '</span>').join('');
+        }
+        
+        function renderAILabelSelect() {
+            const container = document.getElementById('aiLabelSelect');
+            container.innerHTML = labelGroups.map(group => {
+                const groupLabels = labels.filter(l => l.group_id === group.id);
+                if (groupLabels.length === 0) return '';
+                return '<div class="label-group"><div class="label-group-name">' + (group.icon || '📦') + ' ' + group.name + '</div><div class="label-tags" id="ai-labels-' + group.id + '">' + groupLabels.map(l => '<label style="display: flex; align-items: center; gap: 4px; font-size: 12px; cursor: pointer;"><input type="checkbox" value="' + l.id + '" class="ai-label-checkbox">' + l.name_cn + '</label>').join('') + '</div></div>';
+            }).join('');
+        }
+        
+        function loadImage(filename) {
+            currentImage = filename;
+            document.getElementById('canvasEmpty').style.display = 'none';
+            document.getElementById('canvasContainer').classList.add('active');
+            document.getElementById('canvasImage').src = '/uploads/' + filename;
+            document.getElementById('currentImageName').textContent = filename;
+            loadAnnotations(filename);
+        }
+        
+        async function loadAnnotations(filename) {
+            try {
+                const res = await fetch('/api/annotations/' + filename);
+                const data = await res.json();
+                annotations = data.annotations || [];
+                renderAnnotations();
+            } catch (e) { annotations = []; renderAnnotations(); }
+        }
+        
+        function renderAnnotations() {
+            const layer = document.getElementById('annotationLayer');
+            const list = document.getElementById('annotationList');
+            const img = document.getElementById('canvasImage');
+            if (!img.naturalWidth) { setTimeout(renderAnnotations, 100); return; }
+            const imgW = img.clientWidth;
+            const imgH = img.clientHeight;
+            layer.innerHTML = annotations.map((ann, idx) => {
+                const x = ann.x_center * imgW - (ann.width * imgW / 2);
+                const y = ann.y_center * imgH - (ann.height * imgH / 2);
+                const w = ann.width * imgW;
+                const h = ann.height * imgH;
+                const label = labels.find(l => l.class_id === ann.class_id);
+                return '<div class="annotation-box" style="left: ' + x + 'px; top: ' + y + 'px; width: ' + w + 'px; height: ' + h + 'px;"><span class="annotation-label">' + (label ? label.name_cn : 'class_' + ann.class_id) + '</span></div>';
+            }).join('');
+            list.innerHTML = annotations.length === 0 ? '<p style="color: var(--text-secondary); font-size: 12px;">暂无标注</p>' : annotations.map((ann, idx) => {
+                const label = labels.find(l => l.class_id === ann.class_id);
+                return '<div style="padding: 8px; background: var(--bg-code); border-radius: 4px; margin-bottom: 6px; display: flex; justify-content: space-between;"><span>' + (label ? label.name_cn : 'class_' + ann.class_id) + '</span><span style="font-size: 11px; color: var(--text-secondary);">x:' + ann.x_center.toFixed(2) + ' y:' + ann.y_center.toFixed(2) + '</span></div>';
+            }).join('');
+        }
+        
+        function onImageLoad() { renderAnnotations(); }
+        
+        const canvasContainer = document.getElementById('canvasContainer');
+        canvasContainer.addEventListener('mousedown', function(e) {
+            if (!selectedLabel || !currentImage) { showToast('请先在右侧选择标签', 'error'); return; }
+            isDrawing = true;
+            const rect = canvasContainer.getBoundingClientRect();
+            startX = e.clientX - rect.left;
+            startY = e.clientY - rect.top;
+        });
+        canvasContainer.addEventListener('mousemove', function(e) {
+            if (!isDrawing) return;
+            const rect = canvasContainer.getBoundingClientRect();
+            const currentX = e.clientX - rect.left;
+            const currentY = e.clientY - rect.top;
+            let tempBox = document.getElementById('tempDrawBox');
+            if (!tempBox) { tempBox = document.createElement('div'); tempBox.id = 'tempDrawBox'; tempBox.style.cssText = 'position: absolute; border: 2px dashed var(--warning); background: rgba(191,135,0,0.1); pointer-events: none;'; canvasContainer.appendChild(tempBox); }
+            const x = Math.min(startX, currentX);
+            const y = Math.min(startY, currentY);
+            const w = Math.abs(currentX - startX);
+            const h = Math.abs(currentY - startY);
+            tempBox.style.left = x + 'px'; tempBox.style.top = y + 'px'; tempBox.style.width = w + 'px'; tempBox.style.height = h + 'px';
+        });
+        canvasContainer.addEventListener('mouseup', function(e) {
+            if (!isDrawing) return;
+            isDrawing = false;
+            const tempBox = document.getElementById('tempDrawBox');
+            if (tempBox) tempBox.remove();
+            const rect = canvasContainer.getBoundingClientRect();
+            const img = document.getElementById('canvasImage');
+            const imgW = img.clientWidth;
+            const imgH = img.clientHeight;
+            const endX = e.clientX - rect.left;
+            const endY = e.clientY - rect.top;
+            const x = Math.min(startX, endX);
+            const y = Math.min(startY, endY);
+            const w = Math.abs(endX - startX);
+            const h = Math.abs(endY - startY);
+            if (w < 10 || h < 10) return;
+            const label = labels.find(l => l.id === selectedLabel);
+            annotations.push({ class_id: label ? label.class_id : 0, x_center: (x + w/2) / imgW, y_center: (y + h/2) / imgH, width: w / imgW, height: h / imgH });
+            renderAnnotations();
+            saveAnnotations();
+        });
+        
+        async function saveAnnotations() {
+            if (!currentImage) return;
+            const yoloText = annotations.map(a => a.class_id + ' ' + a.x_center.toFixed(6) + ' ' + a.y_center.toFixed(6) + ' ' + a.width.toFixed(6) + ' ' + a.height.toFixed(6)).join('\n');
+            try {
+                await fetch('/api/save_annotation', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ filename: currentImage, annotations: yoloText }) });
+                showToast('标注已保存', 'success');
+                loadImages();
+            } catch (e) { showToast('保存失败', 'error'); }
+        }
+        
+        function clearAnnotations() { annotations = []; renderAnnotations(); saveAnnotations(); showToast('标注已清除', 'success'); }
+        
+        async function startAIAnnotate() {
+            const images = Array.from(selectedImages);
+            if (images.length === 0) { showToast('请先在左侧选择图片', 'error'); return; }
+            const labelCheckboxes = document.querySelectorAll('.ai-label-checkbox:checked');
+            const labelIds = Array.from(labelCheckboxes).map(cb => cb.value);
+            if (labelIds.length === 0) { showToast('请选择标签', 'error'); return; }
+            document.getElementById('aiProgress').style.display = 'block';
+            document.getElementById('aiResult').style.display = 'none';
+            document.getElementById('aiStartBtn').disabled = true;
+            document.getElementById('statusInfo').textContent = '正在AI标注...';
+            try {
+                const res = await fetch('/api/ai/batch-annotate', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ images: images, model_id: 'minimax', label_ids: labelIds }) });
+                const data = await res.json();
+                if (data.success) {
+                    document.getElementById('progressFill').style.width = '100%';
+                    document.getElementById('progressText').textContent = '100%';
+                    document.getElementById('aiResultText').textContent = '识别 ' + data.total_images + ' 张图片，检测到 ' + data.total_objects + ' 个目标';
+                    document.getElementById('aiResult').style.display = 'block';
+                    showToast('AI标注完成!', 'success');
+                    loadImages();
+                    if (currentImage) loadImage(currentImage);
+                }
+            } catch (e) { showToast('AI标注失败', 'error'); }
+            document.getElementById('aiStartBtn').disabled = false;
+            document.getElementById('statusInfo').textContent = '就绪';
+        }
+        
+        function showUploadModal() { document.getElementById('uploadModal').classList.add('show'); pendingFiles = []; document.getElementById('uploadPreview').innerHTML = ''; document.getElementById('uploadBtn').disabled = true; document.getElementById('uploadCount').textContent = '0'; }
+        function closeUploadModal() { document.getElementById('uploadModal').classList.remove('show'); }
+        let pendingFiles = [];
+        function handleFiles(files) { pendingFiles = Array.from(files).filter(f => f.type.startsWith('image/')); renderUploadPreview(); }
+        function renderUploadPreview() {
+            const preview = document.getElementById('uploadPreview');
+            preview.innerHTML = pendingFiles.map((f, i) => '<div style="position: relative; aspect-ratio: 1; border-radius: 6px; overflow: hidden;"><img src="' + URL.createObjectURL(f) + '" style="width:100%;height:100%;object-fit:cover;"><span onclick="removeUpload(' + i + ')" style="position:absolute;top:4px;right:4px;width:20px;height:20px;background:var(--danger);color:#fff;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;">&times;</span></div>').join('');
+            document.getElementById('uploadBtn').disabled = pendingFiles.length === 0;
+            document.getElementById('uploadCount').textContent = pendingFiles.length;
+        }
+        function removeUpload(index) { pendingFiles.splice(index, 1); renderUploadPreview(); }
+        async function confirmUpload() {
+            if (pendingFiles.length === 0) return;
+            document.getElementById('statusInfo').textContent = '正在上传...';
+            let success = 0;
+            for (let file of pendingFiles) {
+                const formData = new FormData(); formData.append('file', file);
+                try { const res = await fetch('/upload', { method: 'POST', body: formData }); if (res.ok) success++; } catch (e) {}
+            }
+            showToast('上传成功 ' + success + ' 张图片', 'success');
+            closeUploadModal();
+            loadImages();
+            document.getElementById('statusInfo').textContent = '就绪';
+        }
+        
+        function showToast(message, type = '') {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.className = 'toast show ' + type;
+            setTimeout(() => toast.classList.remove('show'), 3000);
+        }
+    </script>
 </body>
 </html>

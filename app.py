@@ -238,7 +238,7 @@ def serve_static(filename):
 
 @app.route('/')
 def index():
-    return send_from_directory('templates', 'demo.html')
+    return send_from_directory('templates', 'index.html')
 
 
 @app.route('/demo')
@@ -729,6 +729,292 @@ def get_logs():
     return jsonify({'logs': content, 'file': log_file})
 
 
+# ========== 任务管理 ==========
+
+TASKS_DIR = 'tasks'
+
+
+def init_tasks_dir():
+    """初始化任务根目录"""
+    os.makedirs(TASKS_DIR, exist_ok=True)
+
+
+init_tasks_dir()
+
+
+def create_task_structure(task_name, description=""):
+    """创建任务目录结构"""
+    task_dir = os.path.join(TASKS_DIR, task_name)
+    
+    # 创建子目录
+    subdirs = ['logs', 'images', 'annotations', 'yolo']
+    for subdir in subdirs:
+        os.makedirs(os.path.join(task_dir, subdir), exist_ok=True)
+    
+    # 创建任务信息文件
+    task_info = {
+        "name": task_name,
+        "description": description,
+        "created_at": datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        "images": [],
+        "config": {}
+    }
+    
+    task_json_path = os.path.join(task_dir, 'task.json')
+    with open(task_json_path, 'w', encoding='utf-8') as f:
+        json.dump(task_info, f, ensure_ascii=False, indent=2)
+    
+    return task_dir
+
+
+@app.route('/api/tasks', methods=['GET'])
+def list_tasks():
+    """获取任务列表"""
+    tasks = []
+    if os.path.exists(TASKS_DIR):
+        for task_name in os.listdir(TASKS_DIR):
+            task_dir = os.path.join(TASKS_DIR, task_name)
+            if os.path.isdir(task_dir):
+                task_json = os.path.join(task_dir, 'task.json')
+                if os.path.exists(task_json):
+                    with open(task_json, 'r', encoding='utf-8') as f:
+                        task_info = json.load(f)
+                else:
+                    task_info = {"name": task_name, "description": "", "images": []}
+                
+                # 统计图片数量
+                images_dir = os.path.join(task_dir, 'images')
+                image_count = len([f for f in os.listdir(images_dir) 
+                                  if f.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp'))]) if os.path.exists(images_dir) else 0
+                
+                task_info['image_count'] = image_count
+                task_info['path'] = task_dir
+                tasks.append(task_info)
+    
+    return jsonify({'tasks': tasks})
+
+
+@app.route('/api/tasks', methods=['POST'])
+def create_task():
+    """创建新任务"""
+    data = request.json
+    task_name = data.get('name', '').strip()
+    description = data.get('description', '')
+    
+    if not task_name:
+        return jsonify({'error': '任务名称不能为空'}), 400
+    
+    # 检查任务是否已存在
+    task_dir = os.path.join(TASKS_DIR, task_name)
+    if os.path.exists(task_dir):
+        return jsonify({'error': '任务已存在'}), 400
+    
+    try:
+        task_dir = create_task_structure(task_name, description)
+        
+        # 写入日志
+        log_file = os.path.join(task_dir, 'logs', 'task.log')
+        with open(log_file, 'a', encoding='utf-8') as f:
+            f.write(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] 任务创建: {task_name}\n")
+        
+        return jsonify({'success': True, 'task': {'name': task_name, 'path': task_dir}})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/tasks/<task_name>', methods=['GET'])
+def get_task(task_name):
+    """获取任务详情"""
+    task_dir = os.path.join(TASKS_DIR, task_name)
+    if not os.path.exists(task_dir):
+        return jsonify({'error': '任务不存在'}), 404
+    
+    task_json = os.path.join(task_dir, 'task.json')
+    if os.path.exists(task_json):
+        with open(task_json, 'r', encoding='utf-8') as f:
+            task_info = json.load(f)
+    else:
+        task_info = {"name": task_name, "description": "", "images": []}
+    
+    # 获取图片列表
+    images_dir = os.path.join(task_dir, 'images')
+    images = []
+    if os.path.exists(images_dir):
+        for f in os.listdir(images_dir):
+            if f.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp')):
+                # 检查是否有标注
+                ann_file = os.path.join(task_dir, 'annotations', f.replace('.jpg', '.txt').replace('.jpeg', '.txt').replace('.png', '.txt'))
+                has_annotation = os.path.exists(ann_file)
+                images.append({
+                    'filename': f,
+                    'url': f'/api/tasks/{task_name}/images/{f}',
+                    'has_annotation': has_annotation
+                })
+    
+    task_info['images'] = images
+    task_info['path'] = task_dir
+    
+    return jsonify(task_info)
+
+
+@app.route('/api/tasks/<task_name>/images', methods=['GET'])
+def get_task_images(task_name):
+    """获取任务图片列表"""
+    task_dir = os.path.join(TASKS_DIR, task_name)
+    if not os.path.exists(task_dir):
+        return jsonify({'error': '任务不存在'}), 404
+    
+    images_dir = os.path.join(task_dir, 'images')
+    images = []
+    if os.path.exists(images_dir):
+        for f in os.listdir(images_dir):
+            if f.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp')):
+                ann_file = os.path.join(task_dir, 'annotations', os.path.splitext(f)[0] + '.txt')
+                has_annotation = os.path.exists(ann_file)
+                images.append({
+                    'filename': f,
+                    'url': f'/api/tasks/{task_name}/images/{f}',
+                    'has_annotation': has_annotation
+                })
+    
+    return jsonify({'images': images})
+
+
+@app.route('/api/tasks/<task_name>/images', methods=['POST'])
+def upload_task_image(task_name):
+    """上传图片到任务"""
+    task_dir = os.path.join(TASKS_DIR, task_name)
+    if not os.path.exists(task_dir):
+        return jsonify({'error': '任务不存在'}), 404
+    
+    if 'file' not in request.files:
+        return jsonify({'error': '没有文件'}), 400
+    
+    file = request.files['file']
+    if file.filename == '':
+        return jsonify({'error': '文件名无效'}), 400
+    
+    if allowed_file(file.filename):
+        filename = secure_filename(file.filename)
+        images_dir = os.path.join(task_dir, 'images')
+        filepath = os.path.join(images_dir, filename)
+        file.save(filepath)
+        
+        # 更新任务信息
+        task_json = os.path.join(task_dir, 'task.json')
+        if os.path.exists(task_json):
+            with open(task_json, 'r', encoding='utf-8') as f:
+                task_info = json.load(f)
+        else:
+            task_info = {"name": task_name, "images": []}
+        
+        if filename not in task_info.get('images', []):
+            task_info.setdefault('images', []).append(filename)
+            with open(task_json, 'w', encoding='utf-8') as f:
+                json.dump(task_info, f, ensure_ascii=False, indent=2)
+        
+        # 写入日志
+        log_file = os.path.join(task_dir, 'logs', 'task.log')
+        with open(log_file, 'a', encoding='utf-8') as f:
+            f.write(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] 上传图片: {filename}\n")
+        
+        return jsonify({'success': True, 'filename': filename, 'url': f'/api/tasks/{task_name}/images/{filename}'})
+    
+    return jsonify({'error': '不支持的文件类型'}), 400
+
+
+@app.route('/api/tasks/<task_name>/images/<filename>')
+def serve_task_image(task_name, filename):
+    """提供任务图片"""
+    task_dir = os.path.join(TASKS_DIR, task_name)
+    images_dir = os.path.join(task_dir, 'images')
+    return send_from_directory(images_dir, filename)
+
+
+@app.route('/api/tasks/<task_name>/annotations/<filename>', methods=['GET'])
+def get_task_annotation(task_name, filename):
+    """获取任务标注"""
+    task_dir = os.path.join(TASKS_DIR, task_name)
+    ann_file = os.path.join(task_dir, 'annotations', filename.replace('.jpg', '.txt').replace('.jpeg', '.txt').replace('.png', '.txt'))
+    
+    if os.path.exists(ann_file):
+        with open(ann_file, 'r') as f:
+            content = f.read()
+        return jsonify({'annotations': content})
+    return jsonify({'annotations': ''})
+
+
+@app.route('/api/tasks/<task_name>/annotations/<filename>', methods=['POST'])
+def save_task_annotation(task_name, filename):
+    """保存任务标注"""
+    data = request.json
+    annotations = data.get('annotations', '')
+    
+    task_dir = os.path.join(TASKS_DIR, task_name)
+    ann_file = os.path.join(task_dir, 'annotations', filename.replace('.jpg', '.txt').replace('.jpeg', '.txt').replace('.png', '.txt'))
+    
+    with open(ann_file, 'w') as f:
+        f.write(annotations)
+    
+    # 写入日志
+    log_file = os.path.join(task_dir, 'logs', 'task.log')
+    with open(log_file, 'a', encoding='utf-8') as f:
+        f.write(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] 保存标注: {filename}\n")
+    
+    return jsonify({'success': True})
+
+
+@app.route('/api/tasks/<task_name>/annotate', methods=['POST'])
+def annotate_task_image(task_name):
+    """AI标注任务图片"""
+    data = request.json
+    filename = data.get('filename')
+    labels = data.get('labels', [])
+    
+    task_dir = os.path.join(TASKS_DIR, task_name)
+    image_path = os.path.join(task_dir, 'images', filename)
+    
+    if not os.path.exists(image_path):
+        return jsonify({'error': '图片不存在'}), 404
+    
+    config = load_config()
+    
+    # 构建提示词
+    label_names = [l.get('name_cn', l.get('name_en', '')) for l in labels]
+    prompt_template = config.get('prompt', {}).get('templates', {}).get('default', '')
+    prompt = prompt_template.format(labels=', '.join(label_names))
+    
+    # 调用模型
+    result, error = call_vision_model(image_path, prompt)
+    
+    if error:
+        return jsonify({'error': error}), 500
+    
+    # 解析结果
+    annotations = parse_detection_result(result)
+    
+    # 转换为YOLO格式
+    label_mapping = {l.get('name_cn', l.get('name_en', '')): l.get('class_id', 0) for l in labels}
+    yolo_annotations = convert_to_yolo(annotations, label_mapping)
+    
+    # 保存标注
+    ann_filename = filename.replace('.jpg', '.txt').replace('.jpeg', '.txt').replace('.png', '.txt')
+    ann_file = os.path.join(task_dir, 'annotations', ann_filename)
+    with open(ann_file, 'w') as f:
+        f.write(yolo_annotations)
+    
+    # 写入日志
+    log_file = os.path.join(task_dir, 'logs', 'task.log')
+    with open(log_file, 'a', encoding='utf-8') as f:
+        f.write(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] AI标注: {filename}, 检测到 {len(annotations)} 个目标\n")
+    
+    return jsonify({
+        'success': True,
+        'annotations': annotations,
+        'yolo': yolo_annotations
+    })
+
+
 # ========== 启动 ==========
 
 # ========== 数据库 ==========
@@ -911,7 +1197,152 @@ def db_get_labels():
         groups = [dict(row) for row in c.fetchall()]
         c.execute('SELECT * FROM labels')
         items = [dict(row) for row in c.fetchall()]
+    
+    # 确保有默认标签组
+    if not groups:
+        groups = [{'id': 'default', 'name': '默认组', 'icon': '📦'}]
+        c.execute('INSERT INTO label_groups (id, name, icon) VALUES (?, ?, ?)', ('default', '默认组', '📦'))
+        conn.commit()
+    
     return jsonify({'groups': groups, 'items': items})
+
+
+# ========== 标签组管理 API ==========
+
+@app.route('/api/label-groups', methods=['GET'])
+def get_label_groups():
+    """获取标签组列表"""
+    with get_db() as conn:
+        c = conn.cursor()
+        c.execute('SELECT * FROM label_groups ORDER BY name')
+        groups = [dict(row) for row in c.fetchall()]
+    return jsonify({'groups': groups})
+
+
+@app.route('/api/label-groups', methods=['POST'])
+def create_label_group():
+    """创建标签组"""
+    data = request.json
+    group_id = data.get('id', 'group_' + datetime.now().strftime('%Y%m%d%H%M%S'))
+    name = data.get('name', '')
+    icon = data.get('icon', '📦')
+    
+    if not name:
+        return jsonify({'error': '标签组名称不能为空'}), 400
+    
+    with get_db() as conn:
+        c = conn.cursor()
+        c.execute('INSERT INTO label_groups (id, name, icon) VALUES (?, ?, ?)',
+                 (group_id, name, icon))
+        conn.commit()
+    
+    return jsonify({'success': True, 'group': {'id': group_id, 'name': name, 'icon': icon}})
+
+
+@app.route('/api/label-groups/<group_id>', methods=['PUT'])
+def update_label_group(group_id):
+    """更新标签组"""
+    data = request.json
+    name = data.get('name', '')
+    icon = data.get('icon', '📦')
+    
+    with get_db() as conn:
+        c = conn.cursor()
+        c.execute('UPDATE label_groups SET name = ?, icon = ? WHERE id = ?', (name, icon, group_id))
+        conn.commit()
+    
+    return jsonify({'success': True})
+
+
+@app.route('/api/label-groups/<group_id>', methods=['DELETE'])
+def delete_label_group(group_id):
+    """删除标签组（不能删除default组）"""
+    if group_id == 'default':
+        return jsonify({'error': '不能删除默认标签组'}), 400
+    
+    with get_db() as conn:
+        c = conn.cursor()
+        # 先删除该组下的标签
+        c.execute('DELETE FROM labels WHERE group_id = ?', (group_id,))
+        c.execute('DELETE FROM label_groups WHERE id = ?', (group_id,))
+        conn.commit()
+    
+    return jsonify({'success': True})
+
+
+# ========== 标签管理 API ==========
+
+@app.route('/api/db/tags', methods=['GET'])
+def get_all_tags():
+    """获取所有标签（带组信息）"""
+    with get_db() as conn:
+        c = conn.cursor()
+        c.execute('''SELECT l.*, g.name as group_name, g.icon as group_icon 
+                     FROM labels l 
+                     LEFT JOIN label_groups g ON l.group_id = g.id 
+                     ORDER BY g.name, l.class_id''')
+        tags = [dict(row) for row in c.fetchall()]
+    return jsonify({'tags': tags})
+
+
+@app.route('/api/db/tags', methods=['POST'])
+def create_tag():
+    """创建标签"""
+    data = request.json
+    tag_id = data.get('id', 'tag_' + datetime.now().strftime('%Y%m%d%H%M%S'))
+    group_id = data.get('group_id', 'default')
+    name_cn = data.get('name_cn', '')
+    name_en = data.get('name_en', '')
+    class_id = data.get('class_id', 0)
+    description = data.get('description', '')
+    prompt = data.get('prompt', '')
+    
+    if not name_cn:
+        return jsonify({'error': '标签名称不能为空'}), 400
+    
+    with get_db() as conn:
+        c = conn.cursor()
+        c.execute('''INSERT INTO labels (id, group_id, name_cn, name_en, class_id, description, prompt)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)''',
+                 (tag_id, group_id, name_cn, name_en, class_id, description, prompt))
+        conn.commit()
+    
+    return jsonify({'success': True, 'tag': {'id': tag_id, 'name_cn': name_cn}})
+
+
+@app.route('/api/db/tags/<tag_id>', methods=['PUT'])
+def update_tag(tag_id):
+    """更新标签"""
+    data = request.json
+    group_id = data.get('group_id')
+    name_cn = data.get('name_cn')
+    name_en = data.get('name_en')
+    class_id = data.get('class_id')
+    description = data.get('description')
+    prompt = data.get('prompt')
+    
+    with get_db() as conn:
+        c = conn.cursor()
+        if group_id: c.execute('UPDATE labels SET group_id = ? WHERE id = ?', (group_id, tag_id))
+        if name_cn: c.execute('UPDATE labels SET name_cn = ? WHERE id = ?', (name_cn, tag_id))
+        if name_en: c.execute('UPDATE labels SET name_en = ? WHERE id = ?', (name_en, tag_id))
+        if class_id is not None: c.execute('UPDATE labels SET class_id = ? WHERE id = ?', (class_id, tag_id))
+        if description is not None: c.execute('UPDATE labels SET description = ? WHERE id = ?', (description, tag_id))
+        if prompt is not None: c.execute('UPDATE labels SET prompt = ? WHERE id = ?', (prompt, tag_id))
+        conn.commit()
+    
+    return jsonify({'success': True})
+
+
+@app.route('/api/db/tags/<tag_id>', methods=['DELETE'])
+def delete_tag(tag_id):
+    """删除标签"""
+    with get_db() as conn:
+        c = conn.cursor()
+        c.execute('DELETE FROM labels WHERE id = ?', (tag_id,))
+        conn.commit()
+    
+    return jsonify({'success': True})
 
 
 @app.route('/api/db/labels', methods=['POST'])
@@ -989,6 +1420,126 @@ def db_save_models():
     return jsonify({'success': True})
 
 
+# ========== 批量AI标注 API ==========
+
+@app.route('/api/ai/batch-annotate', methods=['POST'])
+def batch_ai_annotate():
+    """批量AI标注
+    请求格式: {
+        "images": ["img1.jpg", "img2.jpg"],
+        "model_id": "minimax",
+        "label_ids": ["tag1", "tag2"],
+        "task_name": "任务名"
+    }
+    """
+    data = request.json
+    images = data.get('images', [])
+    model_id = data.get('model_id', 'minimax')
+    label_ids = data.get('label_ids', [])
+    task_name = data.get('task_name', 'default')
+    
+    if not images:
+        return jsonify({'error': '请选择要标注的图片'}), 400
+    
+    # 获取标签信息
+    with get_db() as conn:
+        c = conn.cursor()
+        labels = []
+        if label_ids:
+            placeholders = ','.join(['?'] * len(label_ids))
+            c.execute(f'SELECT * FROM labels WHERE id IN ({placeholders})', label_ids)
+            labels = [dict(row) for row in c.fetchall()]
+        
+        # 获取模型配置
+        c.execute('SELECT * FROM models WHERE id = ?', (model_id,))
+        model_row = c.fetchone()
+        if not model_row:
+            return jsonify({'error': '模型未配置'}), 400
+        
+        model_config = {
+            'api_key': model_row['api_key'],
+            'base_url': model_row['base_url'],
+            'model': model_row['model']
+        }
+    
+    if not labels:
+        return jsonify({'error': '请选择要识别的标签'}), 400
+    
+    # 构建提示词
+    label_names = [l.get('name_cn', '') for l in labels]
+    prompt_template = config.get('prompt', {}).get('templates', {}).get('default', '')
+    prompt = prompt_template.format(labels=', '.join(label_names))
+    
+    results = []
+    total_objects = 0
+    
+    task_dir = os.path.join(TASKS_DIR, task_name)
+    
+    for idx, img_file in enumerate(images):
+        image_path = os.path.join(task_dir, 'images', img_file)
+        if not os.path.exists(image_path):
+            results.append({'filename': img_file, 'success': False, 'error': '图片不存在'})
+            continue
+        
+        # 调用AI模型
+        try:
+            result_text, error = call_vision_model(image_path, prompt, model_config)
+            if error:
+                results.append({'filename': img_file, 'success': False, 'error': error})
+                continue
+            
+            # 解析结果
+            annotations = parse_detection_result(result_text)
+            
+            # 转换为YOLO格式
+            label_mapping = {l.get('name_cn'): l.get('class_id', 0) for l in labels}
+            yolo_annotations = convert_to_yolo(annotations, label_mapping)
+            
+            # 保存标注
+            ann_filename = os.path.splitext(img_file)[0] + '.txt'
+            ann_file = os.path.join(task_dir, 'annotations', ann_filename)
+            with open(ann_file, 'w') as f:
+                f.write(yolo_annotations)
+            
+            # 更新数据库
+            image_id = None
+            with get_db() as conn:
+                c = conn.cursor()
+                c.execute("SELECT id FROM images WHERE filename = ? AND task_name = ?", (img_file, task_name))
+                row = c.fetchone()
+                if row:
+                    image_id = row['id']
+                    c.execute('UPDATE images SET has_annotation = ?, annotation_count = ? WHERE id = ?',
+                             (1, len(annotations), image_id))
+                    conn.commit()
+            
+            results.append({
+                'filename': img_file,
+                'success': True,
+                'count': len(annotations),
+                'annotations': annotations
+            })
+            total_objects += len(annotations)
+            
+        except Exception as e:
+            results.append({'filename': img_file, 'success': False, 'error': str(e)})
+    
+    return jsonify({
+        'success': True,
+        'total_images': len(images),
+        'processed': len([r for r in results if r.get('success')]),
+        'total_objects': total_objects,
+        'results': results
+    })
+
+
+@app.route('/api/ai/progress', methods=['GET'])
+def ai_progress():
+    """获取AI标注进度"""
+    # 返回当前任务进度（简化版）
+    return jsonify({'progress': 100, 'status': 'idle'})
+
+
 # ========== 启动 ==========
 
 if __name__ == '__main__':
@@ -1002,4 +1553,4 @@ if __name__ == '__main__':
    
    访问: http://localhost:5000
 """)
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    app.run(debug=True, host='0.0.0.0', port=8888)
